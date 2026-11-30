@@ -22,8 +22,6 @@
 - rozdziały 8–10: 1,5 min,
 - rozdział 11: odpowiedzi na pytania.
 
-Części oznaczone **„kod, jeśli zapytają”** pokazuje się tylko wtedy, gdy prowadzący zapyta o implementację.
-
 ---
 
 ## 1. Co chcemy osiągnąć: wizja
@@ -136,17 +134,28 @@ Gramatyka jest w pliku [grammar/TrafficLight.g4](../grammar/TrafficLight.g4). Fo
 **Reguły parsera**, czyli budowa programu z tokenów:
 
 ```antlr
+// cały plik: jedno skrzyżowanie i koniec pliku
 program           : intersection EOF ;
+// skrzyżowanie: nazwa i trzy sekcje w stałej kolejności, kolizje są opcjonalne
 intersection      : 'skrzyzowanie' STRING_LITERAL '{' directionsSection collisionsSection? cycleSection '}' ;
+// sekcja kierunków: dowolnie wiele deklaracji
 directionsSection : 'kierunki' '{' directionDef* '}' ;
+// deklaracja kierunku, np. Wlot_Zachod: pojazdy;
 directionDef      : ID ':' signalType ';' ;
+// typ sygnalizatora
 signalType        : 'pojazdy' | 'samochody' | 'piesi' | 'tramwaje' | 'kolej' | 'rowery' ;
+// sekcja kolizji: dowolnie wiele par
 collisionsSection : 'kolizje' '{' collisionDef* '}' ;
+// para kolizyjna, np. Wlot_Zachod <-> Wlot_Poludnie;
 collisionDef      : ID '<->' ID ';' ;
+// sekcja cyklu: dowolnie wiele kroków
 cycleSection      : 'cykl' '{' stepDef* '}' ;
+// krok: czas trwania i przypisania stanów
 stepDef           : 'krok' '(' 'czas' ':' TIME_LITERAL ')' '{' stateAssignment* '}' ;
+// przypisanie stanu, czyli mikroczynność, np. Wlot_Zachod: ZIELONE;
 stateAssignment   : ID ':' lightState ';' ;
-lightState        : 'CZERWONE' | 'CZERWONE_ZOLTE' | 'ZIELONE' | 'ZOLTE' | 'ZOLTE_MIGAJACE' | 'WYLACZONE'   // podstawowe (pojazdy, samochody, rowery)
+// stan światła: 13 możliwości
+lightState        : 'CZERWONE' | 'CZERWONE_ZOLTE' | 'ZIELONE' | 'ZOLTE' | 'ZOLTE_MIGAJACE' | 'WYLACZONE'   // pojazdy, samochody, rowery
                   | 'ZIELONE_MIGAJACE'                                                                // piesi
                   | 'TRAM_STOJ' | 'TRAM_JAZDA' | 'TRAM_UWAGA'                                         // tramwaje
                   | 'PRZEJAZD_OTWARTY' | 'PRZEJAZD_OSTRZEZENIE' | 'PRZEJAZD_ZAMKNIETY' ;              // przejazd kolejowy
@@ -155,12 +164,12 @@ lightState        : 'CZERWONE' | 'CZERWONE_ZOLTE' | 'ZIELONE' | 'ZOLTE' | 'ZOLTE
 **Reguły leksera**, czyli budowa tokenów ze znaków ([grammar/TrafficLight.g4, linie 82–104](../grammar/TrafficLight.g4#L82-L104)):
 
 ```antlr
-TIME_LITERAL   : [0-9]+ ('ms' | 's' | 'm') ;     // 25s, 500ms, 2m
-STRING_LITERAL : '"' (~["\\] | '\\' .)* '"' ;    // "Rondo_Autorskie"
-ID             : [a-zA-Z_][a-zA-Z0-9_]* ;        // Wlot_Zachod
-COMMENT_LINE   : '//' ~[\r\n]* -> skip ;        // komentarz jednoliniowy, wyrzucany
-COMMENT_BLOCK  : '/*' .*? '*/' -> skip ;        // komentarz blokowy, wyrzucany
-WS             : [ \t\r\n]+ -> skip ;           // spacje, tabulatory, nowe linie, wyrzucane
+TIME_LITERAL   : [0-9]+ ('ms' | 's' | 'm') ;     // czas, np. 25s, 500ms, 2m
+STRING_LITERAL : '"' (~["\\] | '\\' .)* '"' ;    // tekst w cudzysłowie, np. "Rondo_Autorskie"
+ID             : [a-zA-Z_][a-zA-Z0-9_]* ;        // nazwa, np. Wlot_Zachod
+COMMENT_LINE   : '//' ~[\r\n]* -> skip ;         // komentarz jednoliniowy, wyrzucany
+COMMENT_BLOCK  : '/*' .*? '*/' -> skip ;         // komentarz blokowy, wyrzucany
+WS             : [ \t\r\n]+ -> skip ;            // spacje, tabulatory, nowe linie, wyrzucane
 ```
 
 **Jak czytać zapis:**
@@ -227,58 +236,108 @@ ANTLR 4 używa algorytmu ALL(\*) (Parr, Harwell, Fisher, OOPSLA 2014). U nas wsz
 - Przy wyborze (`*`, `?`, `|`) podgląda 1 następny token. Na przykład `kolizje` oznacza „wejdź w sekcję kolizji”, a `cykl` oznacza „pomiń ją”.
 - Wynik to **drzewo wyprowadzenia** (parse tree: korzeń `program`, węzły = reguły, liście = tokeny) albo błąd składniowy z numerem linii i kolumny.
 
-### 6.2. Jak parser jest uruchamiany w kodzie (kod, jeśli zapytają)
+### 6.2. Jak parser jest uruchamiany w kodzie
 
-Fragment [compiler.py, linie 32–46](../compiler.py#L32-L46). Usunąłem wpisy do logów i dopisałem komentarze:
-
-```python
-input_stream = InputStream(source_code)                # tekst programu
-lexer = TrafficLightLexer(input_stream)                # wygenerowany lekser
-lexer_error_listener = CompilerErrorListener()
-lexer.removeErrorListeners()
-lexer.addErrorListener(lexer_error_listener)           # zbiera błędy leksykalne
-stream = CommonTokenStream(lexer)                      # strumień tokenów z leksera do parsera
-parser = TrafficLightParser(stream)                    # wygenerowany parser
-parser_error_listener = CompilerErrorListener()
-parser.removeErrorListeners()
-parser.addErrorListener(parser_error_listener)         # zbiera błędy składniowe
-tree = parser.program()                                # parsowanie od reguły startowej program
-```
-
-Błędy zbiera klasa [CompilerErrorListener](../compiler.py#L13-L19) (linia, kolumna, opis):
+Import wygenerowanych klas i klasa zbierająca błędy leksera i parsera ([compiler.py, linie 1–19](../compiler.py#L1-L19)):
 
 ```python
-class CompilerErrorListener(ErrorListener):
+import sys
+import argparse
+from antlr4 import InputStream, FileStream, CommonTokenStream        # klasy z biblioteki ANTLR (runtime)
+from antlr4.error.ErrorListener import ErrorListener                 # bazowa klasa do odbierania błędów
+
+from src.generated.TrafficLightLexer import TrafficLightLexer        # lekser wygenerowany przez ANTLR
+from src.generated.TrafficLightParser import TrafficLightParser      # parser wygenerowany przez ANTLR
+from src.ast_builder import AstBuilderVisitor                        # budowa AST
+from src.semantic_validator import SemanticValidator, SemanticError  # analiza semantyczna
+from src.dfa_generator import DfaGenerator                           # generator automatu Moore'a
+from src.code_generator import PythonCodeGenerator                   # generator sterownika
+
+class CompilerErrorListener(ErrorListener):                          # zbiera błędy leksera i parsera
     def __init__(self):
         super().__init__()
-        self.errors = []
+        self.errors = []                                             # lista komunikatów o błędach
 
-    def syntaxError(self, recognizer, offendingSymbol, line, column, msg, e):
-        self.errors.append(f"Błąd składniowy [linia {line}:{column}]: {msg}")
+    def syntaxError(self, recognizer, offendingSymbol, line, column, msg, e):  # ANTLR wywołuje tę metodę przy każdym błędzie
+        self.errors.append(f"Błąd składniowy [linia {line}:{column}]: {msg}")  # zapisuje linię, kolumnę i opis
 ```
 
-Jeśli którakolwiek lista błędów nie jest pusta, kompilator od razu zwraca `VALID: NO` z typem `SyntaxError` ([compiler.py, linie 48–60](../compiler.py#L48-L60)).
-
-### 6.3. AST, czyli wynik po parserze (kod, jeśli zapytają)
-
-[AstBuilderVisitor](../src/ast_builder.py) zamienia drzewo parsera na **AST** ([src/ast_nodes.py](../src/ast_nodes.py)). Jest to czysta reprezentacja programu, bez `{ }`, `( )`, `;`, `:` i słów kluczowych:
-- **`IntersectionNode`**: nazwa skrzyżowania (`name`), słownik kierunków z typami (`directions`, czyli tablica symboli), lista kolizji (`collisions`), lista kroków (`steps`),
-- **`StepNode`**: czas kroku w milisekundach (`duration_ms`), czas w zapisie źródłowym (`duration_raw`), mapa przypisań świateł (`assignments`) i numer linii (`line`).
+Uruchomienie leksera i parsera w funkcji `compile_source_string` ([compiler.py, linie 31–60](../compiler.py#L31-L60)):
 
 ```python
-@dataclass
-class StepNode:
-    duration_ms: int
-    duration_raw: str
-    assignments: Dict[str, str] = field(default_factory=dict)
-    line: int = 0
+    log("[1/5] Skanowanie leksykalne (Lexer)...")
+    input_stream = InputStream(source_code)         # tekst programu
+    lexer = TrafficLightLexer(input_stream)         # wygenerowany lekser
+    lexer_error_listener = CompilerErrorListener()
+    lexer.removeErrorListeners()                    # wyłącza domyślne wypisywanie błędów
+    lexer.addErrorListener(lexer_error_listener)    # zbiera błędy leksykalne
+
+    stream = CommonTokenStream(lexer)               # strumień tokenów z leksera do parsera
+
+    log("[2/5] Analiza składniowa (Parser)...")
+    parser = TrafficLightParser(stream)             # wygenerowany parser
+    parser_error_listener = CompilerErrorListener()
+    parser.removeErrorListeners()                   # wyłącza domyślne wypisywanie błędów
+    parser.addErrorListener(parser_error_listener)  # zbiera błędy składniowe
+
+    tree = parser.program()                         # parsowanie od reguły startowej program, wynik: drzewo
+
+    all_syntax_errors = lexer_error_listener.errors + parser_error_listener.errors  # błędy leksykalne i składniowe razem
+    if all_syntax_errors:                           # choć jeden błąd oznacza VALID: NO
+        for err in all_syntax_errors:
+            log(f"[!] {err}")
+        log(f"[-] VALID: NO — Błąd składniowy (SyntaxError: {len(all_syntax_errors)} błędów).")
+        return {                                    # koniec bez AST, automatu i sterownika
+            "valid": False,
+            "error_type": "SyntaxError",
+            "error_message": "\n".join(all_syntax_errors),
+            "logs": logs,
+            "dfa": None,
+            "target_code": None
+        }
+```
+
+Gdy lekser albo parser zgłosi choć jeden błąd, funkcja od razu zwraca `valid: False` z typem `SyntaxError` i nie buduje AST.
+
+### 6.3. AST, czyli wynik po parserze
+
+[AstBuilderVisitor](../src/ast_builder.py) zamienia drzewo parsera na **AST**. Jest to czysta reprezentacja programu, bez `{ }`, `( )`, `;`, `:` i słów kluczowych:
+- **`IntersectionNode`**: nazwa skrzyżowania (`name`), słownik kierunków z typami (`directions`, czyli tablica symboli), lista kolizji (`collisions`), lista kroków (`steps`),
+- **`StepNode`**: czas kroku w milisekundach (`duration_ms`), czas w zapisie źródłowym (`duration_raw`), mapa przypisań świateł (`assignments`) i numer linii (`line`),
+- **`parse_duration_to_ms`**: zamienia zapis czasu na milisekundy, np. `25s` na `25000`.
+
+Cały plik [src/ast_nodes.py](../src/ast_nodes.py):
+
+```python
+from dataclasses import dataclass, field
+from typing import Dict, List, Tuple
+
+def parse_duration_to_ms(duration_str: str) -> int:
+    """Konwertuje literał czasu (np. '25s', '500ms', '2m') na milisekundy."""
+    duration_str = duration_str.strip()
+    if duration_str.endswith("ms"):                            # milisekundy
+        return int(duration_str[:-2])
+    elif duration_str.endswith("s"):                           # sekundy
+        return int(duration_str[:-1]) * 1000
+    elif duration_str.endswith("m"):                           # minuty
+        return int(duration_str[:-1]) * 60 * 1000
+    else:
+        # domyslnie w sekundach jesli brak jednostki
+        return int(duration_str) * 1000
 
 @dataclass
-class IntersectionNode:
-    name: str
-    directions: Dict[str, str] = field(default_factory=dict)
-    collisions: List[Tuple[str, str]] = field(default_factory=list)
-    steps: List[StepNode] = field(default_factory=list)
+class StepNode:                                                # jeden krok cyklu
+    duration_ms: int                                           # czas w milisekundach
+    duration_raw: str                                          # czas jak w pliku, np. "25s"
+    assignments: Dict[str, str] = field(default_factory=dict)  # kierunek -> stan światła
+    line: int = 0                                              # numer linii w pliku
+
+@dataclass
+class IntersectionNode:                                        # całe skrzyżowanie
+    name: str                                                  # nazwa skrzyżowania
+    directions: Dict[str, str] = field(default_factory=dict)  # identyfikator -> 'pojazdy' | 'piesi'
+    collisions: List[Tuple[str, str]] = field(default_factory=list)  # [(A, B), ...]
+    steps: List[StepNode] = field(default_factory=list)        # kroki cyklu w kolejności
     line: int = 1
 ```
 
@@ -345,7 +404,7 @@ tekst .traffic
 
 ### 9.1. Przykłady zapisu i odpowiedź kompilatora
 
-Pojedyncze zmiany w [examples/rondo_autorskie.traffic](../examples/rondo_autorskie.traffic). Komunikaty są prawdziwe:
+Pojedyncze zmiany w pliku [examples/rondo_autorskie.traffic](../examples/rondo_autorskie.traffic) i odpowiedź kompilatora:
 
 | Poziom | Zapis | Wynik |
 |---|---|---|
@@ -355,67 +414,160 @@ Pojedyncze zmiany w [examples/rondo_autorskie.traffic](../examples/rondo_autorsk
 | semantyczny | `Wlot_Zachod: ZIELONE;` i `Wlot_Poludnie: ZIELONE;` w jednym kroku, choć zadeklarowano `Wlot_Zachod <-> Wlot_Poludnie;` | NO: `CollisionConflictException` |
 | — | cały plik bez zmian | **YES** |
 
-### 9.2. Przykłady z kodu: 5 etapów kompilatora (kod, jeśli zapytają)
+### 9.2. Przykłady z kodu: 5 etapów kompilatora
 
 **① Orkiestrator: `compile_source_string`** ([compiler.py, linie 21–103](../compiler.py#L21-L103))
 - **Przyjmuje:** `source_code: str`
 - **Zwraca:** `dict` z kluczami `valid`, `error_type`, `error_message`, `logs`, `dfa`, `target_code`
-- **Co robi:** spina 5 etapów: lekser, parser, AST, walidator, generator automatu i sterownika. Przy błędzie składniowym kończy od razu (`dfa` jest wtedy `None`). Przy błędzie semantycznym blokuje `target_code`, ale zwraca `dfa`, żeby GUI mogło zasymulować błąd.
+- **Co robi:** spina 5 etapów: lekser, parser, AST, walidator, generator automatu i sterownika. Przy błędzie składniowym kończy od razu (rozdział 6.2). Przy błędzie semantycznym blokuje `target_code`, ale zwraca `dfa`, żeby GUI mogło zasymulować błąd.
 
-Fragment z usuniętymi wpisami do logów:
+Etapy 3–5 ([compiler.py, linie 62–94](../compiler.py#L62-L94)):
 
 ```python
-ast_builder = AstBuilderVisitor()
-ast = ast_builder.visit(tree)
+    log("[3/5] Budowa abstrakcyjnego drzewa składniowego (AST)...")
+    ast_builder = AstBuilderVisitor()                                  # etap 3: drzewo zamieniane na AST
+    ast = ast_builder.visit(tree)
+    log(f"      Zbudowano węzeł: '{ast.name}' ({len(ast.directions)} kierunków, {len(ast.steps)} kroków cyklu)")
 
-validator = SemanticValidator()
-is_valid = True
-try:
-    validator.validate(ast)
-except SemanticError as e:
-    is_valid = False
-    sem_error_type = e.__class__.__name__
-    sem_error_msg = str(e)
+    log("[4/5] Weryfikacja semantyczna i dowód bezkolizyjności...")
+    validator = SemanticValidator()                                    # etap 4: analiza semantyczna
+    is_valid = True
+    sem_error_type = None
+    sem_error_msg = None
 
-dfa_dict = DfaGenerator.generate(ast)
-target_code = None
-if is_valid:
-    target_code = PythonCodeGenerator.generate_from_dfa(dfa_dict)
+    try:
+        validator.validate(ast)                                        # zgłasza wyjątek przy pierwszym błędzie
+        log("      Weryfikacja zakończona SUKCESEM (brak kolizji, poprawne fazy i czasy).")
+    except SemanticError as e:                                         # błąd semantyczny oznacza VALID: NO
+        is_valid = False
+        sem_error_type = e.__class__.__name__                          # nazwa wyjątku, np. CollisionConflictException
+        sem_error_msg = str(e)                                         # opis błędu
+        err_msg = f"{sem_error_type}: {sem_error_msg}"
+        log(f"[!] BŁĄD SEMANTYCZNY: {err_msg}")
+        log(f"[-] VALID: NO — Wykryto naruszenie reguł bezpieczeństwa ({sem_error_type}).")
+        log("      [!] Kompilator zablokował wygenerowanie kodu produkcyjnego.")
+        log("      [*] Wygenerowano model DFA automatu, aby umożliwić symulację zderzenia/usterki w GUI.")
+
+    log("[5/5] Generowanie modelu automatu Moore'a (IR)...")
+    dfa_dict = DfaGenerator.generate(ast)                              # etap 5: AST zamieniane na automat Moore'a
+    target_code = None
+
+    if is_valid:                                                       # sterownik powstaje tylko przy VALID: YES
+        target_code = PythonCodeGenerator.generate_from_dfa(dfa_dict)  # automat zamieniany na kod sterownika
+        log(f"      Wygenerowano automat DFA z {len(dfa_dict.get('states', []))} stanami.")
+        log("      Wygenerowano autonomiczny sterownik Python.")
+        log("[+] VALID: YES — Program spełnia wszystkie kryteria bezpieczeństwa.")
 ```
 
 **② Budowa AST: `AstBuilderVisitor`** ([src/ast_builder.py, linie 6–78](../src/ast_builder.py#L6-L78))
 - **Przyjmuje:** węzły drzewa ANTLR, np. `ProgramContext`, `IntersectionContext`, `StepDefContext`
-- **Zwraca:** `IntersectionNode` z listą `StepNode`; czas przelicza [parse_duration_to_ms](../src/ast_nodes.py#L4-L15), np. `"25s"` na `25000`
+- **Zwraca:** `IntersectionNode` z listą `StepNode`
 - **Co robi:** wyciąga dane programu z drzewa ANTLR i buduje niezależne AST.
 
+Skrzyżowanie ([src/ast_builder.py, linie 6–29](../src/ast_builder.py#L6-L29)):
+
 ```python
-def visitIntersection(self, ctx: TrafficLightParser.IntersectionContext) -> IntersectionNode:
-    raw_name = ctx.STRING_LITERAL().getText()
-    name = raw_name.strip('"')
-    node = IntersectionNode(name=name, line=ctx.start.line)
-    node.directions = self.visit(ctx.directionsSection())
-    if ctx.collisionsSection():
-        node.collisions = self.visit(ctx.collisionsSection())
-    else:
-        node.collisions = []
-    node.steps = self.visit(ctx.cycleSection())
-    return node
+class AstBuilderVisitor(TrafficLightVisitor):                  # dziedziczy po wygenerowanym Visitorze
+    def visitProgram(self, ctx: TrafficLightParser.ProgramContext) -> IntersectionNode:  # reguła program
+        return self.visit(ctx.intersection())
+
+    def visitIntersection(self, ctx: TrafficLightParser.IntersectionContext) -> IntersectionNode:  # reguła intersection
+        # STRING_LITERAL: '"Centrum_Pilsudskiego"' -> 'Centrum_Pilsudskiego'
+        raw_name = ctx.STRING_LITERAL().getText()
+        name = raw_name.strip('"')                             # usuwa cudzysłowy
+
+        node = IntersectionNode(name=name, line=ctx.start.line)
+
+        # directions
+        node.directions = self.visit(ctx.directionsSection())  # słownik: kierunek -> typ
+
+        # collisions (optional)
+        if ctx.collisionsSection():                            # sekcja kolizji jest opcjonalna
+            node.collisions = self.visit(ctx.collisionsSection())
+        else:
+            node.collisions = []
+
+        # cycle
+        node.steps = self.visit(ctx.cycleSection())            # lista kroków
+
+        return node
 ```
 
-**③ Weryfikacja semantyczna: `SemanticValidator.validate`** ([src/semantic_validator.py, linie 52–59](../src/semantic_validator.py#L52-L59))
-- **Przyjmuje:** `node: IntersectionNode`
-- **Zwraca:** `None` albo zgłasza wyjątek. Bazowy jest `SemanticError`, a 7 szczegółowych to `UndeclaredDirectionError`, `IncompleteStepDefinitionError`, `InvalidLightStateForTypeException`, `CollisionConflictException`, `InvalidPhaseTransitionError`, `InvalidTimeDurationError`, `CycleTooShortError`
-- **Co robi:** sprawdza po kolei wszystko z tabeli w rozdziale 8. Dozwolone stany są w [ALLOWED_STATES_BY_TYPE](../src/semantic_validator.py#L31-L50), kolizje sprawdza [_validate_collision_safety](../src/semantic_validator.py#L125-L145), a przejścia faz [_validate_transitions](../src/semantic_validator.py#L147-L199).
+Krok i mikroczynność ([src/ast_builder.py, linie 62–78](../src/ast_builder.py#L62-L78)):
 
 ```python
-def validate(self, node: IntersectionNode) -> None:
-    self._validate_directions(node)
-    self._validate_collisions(node)
-    self._validate_cycle_structure(node)
-    self._validate_step_completeness(node)
-    self._validate_light_states(node)
-    self._validate_collision_safety(node)
-    self._validate_transitions(node)
+    def visitStepDef(self, ctx: TrafficLightParser.StepDefContext):  # reguła stepDef
+        raw_time = ctx.TIME_LITERAL().getText()                      # np. "25s"
+        duration_ms = parse_duration_to_ms(raw_time)                 # "25s" -> 25000
+        step = StepNode(
+            duration_ms=duration_ms,
+            duration_raw=raw_time,
+            line=ctx.start.line
+        )
+        for sa in ctx.stateAssignment():                             # każda mikroczynność w kroku
+            dir_id, state = self.visit(sa)
+            step.assignments[dir_id] = state                         # zapis: kierunek -> stan
+        return step
+
+    def visitStateAssignment(self, ctx: TrafficLightParser.StateAssignmentContext):  # reguła stateAssignment, czyli mikroczynność
+        dir_id = ctx.ID().getText()                                  # nazwa kierunku
+        state = ctx.lightState().getText()                           # stan światła
+        return dir_id, state
+```
+
+**③ Weryfikacja semantyczna: `SemanticValidator`** ([src/semantic_validator.py](../src/semantic_validator.py))
+- **Przyjmuje:** `node: IntersectionNode`
+- **Zwraca:** `None` albo zgłasza wyjątek. Bazowy jest `SemanticError`, a 7 szczegółowych to `UndeclaredDirectionError`, `IncompleteStepDefinitionError`, `InvalidLightStateForTypeException`, `CollisionConflictException`, `InvalidPhaseTransitionError`, `InvalidTimeDurationError`, `CycleTooShortError`
+- **Co robi:** sprawdza po kolei wszystko z tabeli w rozdziale 8. Dozwolone stany są w [ALLOWED_STATES_BY_TYPE](../src/semantic_validator.py#L31-L50), a przejścia faz sprawdza [_validate_transitions](../src/semantic_validator.py#L147-L199).
+
+Kolejność sprawdzeń ([src/semantic_validator.py, linie 52–59](../src/semantic_validator.py#L52-L59)):
+
+```python
+    def validate(self, node: IntersectionNode) -> None:
+        self._validate_directions(node)         # jest co najmniej jeden kierunek
+        self._validate_collisions(node)         # kolizje dotyczą zadeklarowanych kierunków
+        self._validate_cycle_structure(node)    # co najmniej 2 kroki, czas > 0
+        self._validate_step_completeness(node)  # każdy krok ustawia wszystkie kierunki
+        self._validate_light_states(node)       # stan pasuje do typu sygnalizatora
+        self._validate_collision_safety(node)   # brak kolizji
+        self._validate_transitions(node)        # bezpieczne przejścia faz
+```
+
+Sygnał „wolno jechać” i wykrywanie kolizji ([src/semantic_validator.py, linie 114–145](../src/semantic_validator.py#L114-L145)):
+
+```python
+    def _is_active_go_state(self, sig_type: str, state: str) -> bool:  # czy stan oznacza „wolno jechać”
+        if sig_type in ("pojazdy", "samochody", "rowery"):
+            return state in ("ZIELONE", "CZERWONE_ZOLTE")
+        elif sig_type == "piesi":
+            return state in ("ZIELONE", "ZIELONE_MIGAJACE")
+        elif sig_type == "tramwaje":
+            return state == "TRAM_JAZDA"
+        elif sig_type == "kolej":
+            return state in ("PRZEJAZD_ZAMKNIETY", "PRZEJAZD_OSTRZEZENIE")
+        return False
+
+    def _validate_collision_safety(self, node: IntersectionNode) -> None:
+        conflict_pairs: Set[Tuple[str, str]] = set()                   # pary kolizyjne
+        for u, v in node.collisions:
+            conflict_pairs.add((u, v))
+            conflict_pairs.add((v, u))                                 # relacja symetryczna: A <-> B oznacza też B <-> A
+
+        for idx, step in enumerate(node.steps, start=1):               # każdy krok cyklu
+            active_directions = [                                      # kierunki z sygnałem „wolno jechać”
+                d for d, s in step.assignments.items()
+                if self._is_active_go_state(node.directions[d], s)
+            ]
+            for i in range(len(active_directions)):                    # każda para aktywnych kierunków
+                for j in range(i + 1, len(active_directions)):
+                    d1 = active_directions[i]
+                    d2 = active_directions[j]
+                    if (d1, d2) in conflict_pairs:                     # oba kolidujące kierunki mają „wolno jechać”: błąd
+                        raise CollisionConflictException(
+                            f"Krok {idx} (linia {step.line}): wykryto konflikt kolizyjny! "
+                            f"Kierunki '{d1}' ({step.assignments[d1]}) i '{d2}' ({step.assignments[d2]}) "
+                            f"mają jednocześnie sygnał zezwalający na ruch pomimo zadeklarowanej kolizji."
+                        )
 ```
 
 **④ Generator automatu Moore'a: `DfaGenerator.generate`** ([src/dfa_generator.py, linie 31–54](../src/dfa_generator.py#L31-L54))
@@ -424,16 +576,30 @@ def validate(self, node: IntersectionNode) -> None:
 - **Co robi:** zamienia AST w deterministyczny automat skończony Moore'a: krok to stan, a następny stan to `(idx + 1) % n`.
 
 ```python
-for idx, step in enumerate(node.steps):
-    outputs = {
-        d: STATE_MAP.get(s, s) for d, s in step.assignments.items()
-    }
-    states_output.append({
-        "id": idx,
-        "duration_ms": step.duration_ms,
-        "outputs": outputs,
-        "next_state": (idx + 1) % n
-    })
+    @staticmethod
+    def generate(node: IntersectionNode) -> Dict[str, Any]:
+        directions_output = {                     # typy kierunków po angielsku (TYPE_MAP)
+            d: TYPE_MAP.get(t, t) for d, t in node.directions.items()
+        }
+
+        states_output = []                        # lista stanów automatu
+        n = len(node.steps)                       # liczba stanów
+        for idx, step in enumerate(node.steps):   # każdy krok to jeden stan
+            outputs = {                           # stany świateł po angielsku (STATE_MAP)
+                d: STATE_MAP.get(s, s) for d, s in step.assignments.items()
+            }
+            states_output.append({
+                "id": idx,                        # numer stanu
+                "duration_ms": step.duration_ms,  # czas trwania stanu
+                "outputs": outputs,               # wyjście automatu: światła w tym stanie
+                "next_state": (idx + 1) % n       # przejście: następny krok, po ostatnim pierwszy
+            })
+
+        return {
+            "name": node.name,
+            "directions": directions_output,
+            "states": states_output
+        }
 ```
 
 **⑤ Generator kodu docelowego: `PythonCodeGenerator.generate_from_dfa`** ([src/code_generator.py, linie 20–155](../src/code_generator.py#L20-L155))
@@ -441,12 +607,42 @@ for idx, step in enumerate(node.steps):
 - **Zwraca:** `str`, czyli samodzielny skrypt Pythona z tabelami `DIRECTIONS` i `STATES`, klasą `TrafficLightController` i opcjami `--cycles`, `--speed`, `--dry-run`
 - **Co robi:** wstawia tabelę stanów automatu do szablonu sterownika.
 
+Początek metody i szablonu ([src/code_generator.py, linie 19–48](../src/code_generator.py#L19-L48)):
+
 ```python
-directions_json = json.dumps(dfa.get("directions", {}), indent=4, ensure_ascii=False)
-states_json = json.dumps(dfa.get("states", []), indent=4, ensure_ascii=False)
-num_states = len(dfa.get("states", []))
-total_cycle_ms = sum(s.get("duration_ms", 0) for s in dfa.get("states", []))
+    @staticmethod
+    def generate_from_dfa(dfa: Dict[str, Any]) -> str:
+        name = dfa.get("name", "SterownikSkrzyzowania")  # nazwa skrzyżowania
+        directions_json = json.dumps(dfa.get("directions", {}), indent=4, ensure_ascii=False)  # kierunki jako tekst JSON
+        states_json = json.dumps(dfa.get("states", []), indent=4, ensure_ascii=False)  # tabela stanów jako tekst JSON
+        num_states = len(dfa.get("states", []))          # liczba stanów
+        total_cycle_ms = sum(s.get("duration_ms", 0) for s in dfa.get("states", []))  # czas całego cyklu w ms
+        total_cycle_s = total_cycle_ms / 1000.0          # czas całego cyklu w s
+
+        code = f'''#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+=============================================================================
+KOD DOCELOWY WYGENEROWANY AUTOMATYCZNIE PRZEZ TrafficLightCompiler
+Skrzyzowanie: {name}
+Liczba stanow automatu Moore'a: {num_states}
+Calkowity czas trwania cyklu: {total_cycle_s:.1f}s ({total_cycle_ms} ms)
+=============================================================================
+"""
+
+import sys
+import time
+import argparse
+from datetime import datetime
+
+# Definicja kierunkow i ich typow
+DIRECTIONS = {directions_json}
+
+# Tabela przejsc deterministycznego automatu skonczonego Moore'a
+STATES = {states_json}
 ```
+
+Dalej szablon zawiera funkcję `format_signal`, klasę `TrafficLightController` z metodą `run()`, która po upływie `duration_ms` przechodzi do stanu `next_state`, oraz funkcję `main()` z opcjami `--cycles`, `--speed` i `--dry-run`.
 
 ---
 
@@ -482,12 +678,12 @@ Pierwszy z 7 stanów automatu wygenerowanego z `rondo_autorskie.traffic`:
 
 Polecenia:
 
-```
-python compiler.py examples/rondo_autorskie.traffic -o sterownik.py        # werdykt + sterownik
-python compiler.py examples/rondo_autorskie.traffic --dfa-json automat.json  # werdykt + automat w JSON
-python sterownik.py --speed 2.0 --cycles 3                                 # sterownik 2x szybciej, 3 cykle
-python sterownik.py --dry-run                                              # jeden szybki cykl bez czekania
-```
+| Polecenie | Co robi |
+|---|---|
+| `python compiler.py examples/rondo_autorskie.traffic -o sterownik.py` | werdykt i wygenerowany sterownik |
+| `python compiler.py examples/rondo_autorskie.traffic --dfa-json automat.json` | werdykt i automat zapisany w JSON |
+| `python sterownik.py --speed 2.0 --cycles 3` | sterownik 2 razy szybciej, przez 3 cykle |
+| `python sterownik.py --dry-run` | jeden szybki cykl bez czekania |
 
 W projekcie są **dwa różne automaty**:
 - **automat skończony w lekserze**: rozpoznaje tokeny, jest narzędziem kompilatora,
