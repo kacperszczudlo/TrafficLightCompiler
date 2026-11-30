@@ -1,28 +1,4 @@
-# TrafficLight DSL: prezentacja, wszystkie punkty z listy
-
-## Lista kontrolna: punkt z notatek → rozdział
-
-| Punkt z notatek | Rozdział |
-|---|---|
-| co chcemy osiągnąć, ma być wizja | 1 |
-| co ten język ma zapisywać, język ma opisywać mikroczynności | 2 |
-| język formalny, zamienić to na język formalny | 3 |
-| napisać gramatykę | 4 |
-| skorzystać z ANTLR, żeby ANTLR wygenerował kod z języka formalnego | 5 |
-| zbudować parser | 6 |
-| język i co chcemy otrzymać | 7 |
-| czy jest poprawny co zapiszemy | 8 |
-| przykłady | 9 |
-| co ma być na wyjściu, i co na wyjściu, yes/no czy generowanie kodu | 10 |
-
-**Plan wystąpienia (5 minut):**
-- rozdziały 1–2: 1 min,
-- rozdziały 3–5: 1,5 min,
-- rozdziały 6–7: 1 min,
-- rozdziały 8–10: 1,5 min,
-- rozdział 11: odpowiedzi na pytania.
-
----
+# TrafficLight DSL: prezentacja
 
 ## 1. Co chcemy osiągnąć: wizja
 
@@ -688,14 +664,3 @@ Polecenia:
 W projekcie są **dwa różne automaty**:
 - **automat skończony w lekserze**: rozpoznaje tokeny, jest narzędziem kompilatora,
 - **automat Moore'a na wyjściu**: model sterownika, czyli produkt kompilacji.
-
----
-
-## 11. Szybkie odpowiedzi na pytania
-
-- **Typ gramatyki?** Bezkontekstowa (typ 2) dla składni i regularna (typ 3) dla tokenów.
-- **Jednoznaczna?** Tak, bo jest LL(1).
-- **Jaki parser generuje ANTLR?** Rekurencyjnie zstępujący, z algorytmem ALL(\*). U nas wystarcza LL(1).
-- **Drzewo parsowania a AST?** Drzewo parsowania ma wszystkie tokeny, także `{` i `;`. AST zawiera tylko znaczenie: kierunki, kolizje i kroki.
-- **Czy język jest naprawdę bezkontekstowy?** Gramatyka tak. Sam język składniowy jest nawet regularny, bo głębokość klamer jest stała i nie ma samozagnieżdżenia. Parser stosujemy, bo daje drzewo potrzebne do generacji kodu.
-- **Dlaczego `krok` nie może być nazwą kierunku?** W lekserze słowa kluczowe mają pierwszeństwo przed `ID`.
