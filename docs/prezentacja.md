@@ -99,7 +99,7 @@ Razem 6 + 6 + 13 + 7 = 32 tokeny stałe i 3 tokeny zmienne, czyli 35 typów toke
 
 ---
 
-## 4. Napisać gramatykę
+## 4. Gramatyka
 
 Gramatyka jest w pliku [grammar/TrafficLight.g4](../grammar/TrafficLight.g4). Formalnie to **G = (N, T, P, S)**:
 - **N**, nieterminale: 11 reguł parsera: `program`, `intersection`, `directionsSection`, `directionDef`, `signalType`, `collisionsSection`, `collisionDef`, `cycleSection`, `stepDef`, `stateAssignment`, `lightState`,
@@ -176,7 +176,7 @@ WS             : [ \t\r\n]+ -> skip ;            // spacje, tabulatory, nowe lin
 
 ---
 
-## 5. Skorzystać z ANTLR, żeby wygenerował kod z języka formalnego
+## 5. ANTLR generowanie kodu z języka formalnego
 
 Polecenie (skrypty [generate_parser.ps1](../generate_parser.ps1) i [generate_parser.bat](../generate_parser.bat)):
 
@@ -203,7 +203,7 @@ ANTLR 4 używa algorytmu ALL(\*) (Parr, Harwell, Fisher, OOPSLA 2014). U nas wsz
 
 ---
 
-## 6. Zbudować parser
+## 6. Parser
 
 ### 6.1. Co robi parser
 
