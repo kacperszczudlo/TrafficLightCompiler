@@ -6,46 +6,137 @@ const H = 750;
 const CX = 500;
 const CY = 375;
 const RING = 215;
-const HW = 90;
-const STOP = 52;
-const ZEBRA = 28;
-const GAP = 36;
-const HEAD = 74;
-const TRAM_X = 40;
-const TRAM_Y = 52;
 /** Przejazd kolejowy na zachód od tarczy. */
 export const RAIL_X = 72;
 /** Linia stop przed torem (px od osi toru) — obie strony, ciaśniej. */
 export const RAIL_STOP = 40;
 
 function buildSignals(): SignalSpec[] {
-  const stopN = CY - RING - STOP;
-  const stopS = CY + RING + STOP;
-  const stopW = CX - RING - STOP;
-  const stopE = CX + RING + STOP;
-  const zebraN = CY - RING - ZEBRA;
-  const zebraS = CY + RING + ZEBRA;
-  const zebraW = CX - RING - ZEBRA;
-  const zebraE = CX + RING + ZEBRA;
-  const armN = CY - HW;
-  const armS = CY + HW;
-  const armW = CX - HW;
-  const armE = CX + HW;
-  const southClear = (edge: number) => edge + GAP + HEAD;
-  const northClear = (edge: number) => edge - GAP;
+  const colInL = CX - 135; // 365
+  const colInR = CX + 135; // 635
+  const colOutL = CX - 225; // 275
+  const colOutR = CX + 225; // 725
 
   return [
-    { id: "sigN", role: "NORTH", x: armW - GAP, y: stopN, kind: "vehicle", label: "WLOT N" },
-    { id: "sigS", role: "SOUTH", x: armE + GAP, y: stopS, kind: "vehicle", label: "WLOT S" },
-    { id: "sigW", role: "WEST", x: stopW, y: southClear(armS), kind: "vehicle", label: "WLOT W" },
-    { id: "sigE", role: "EAST", x: stopE, y: northClear(armN), kind: "vehicle", label: "WLOT E" },
-    { id: "pedN", role: "PEDESTRIAN", x: armE + GAP, y: northClear(zebraN), kind: "pedestrian", label: "PIESI" },
-    // Blisko zebry (mniejsze y) — countdown nie ucina się u dołu kadru
-    { id: "pedS", role: "PEDESTRIAN", x: armW - GAP, y: zebraS + 8, kind: "pedestrian", label: "PIESI" },
-    { id: "pedW", role: "PEDESTRIAN", x: zebraW - GAP, y: northClear(armN), kind: "pedestrian", label: "PIESI" },
-    { id: "pedE", role: "PEDESTRIAN", x: zebraE + GAP, y: southClear(armS), kind: "pedestrian", label: "PIESI" },
-    { id: "tramWE", role: "TRAM_WE", x: CX - TRAM_X, y: CY + TRAM_Y, kind: "tram", label: "W↔E" },
-    { id: "tramNS", role: "TRAM_NS", x: CX + TRAM_X, y: CY + TRAM_Y, kind: "tram", label: "N↔S" },
+    // Wloty pojazdów (symetrycznie względem osi ronda)
+    {
+      id: "sigN",
+      role: "NORTH",
+      x: colInL,
+      y: 110,
+      kind: "vehicle",
+      label: "WLOT N",
+    },
+    {
+      id: "sigS",
+      role: "SOUTH",
+      x: colInR,
+      y: 718,
+      kind: "vehicle",
+      label: "WLOT S",
+    },
+    {
+      id: "sigW",
+      role: "WEST",
+      x: colOutL,
+      y: 585,
+      kind: "vehicle",
+      label: "WLOT W",
+    },
+    {
+      id: "sigE",
+      role: "EAST",
+      x: colOutR,
+      y: 235,
+      kind: "vehicle",
+      label: "WLOT E",
+    },
+
+    // Piesi (symetrycznie przy zebrach, poza strefą czekających pieszych)
+    {
+      id: "pedN",
+      role: "PEDESTRIAN",
+      x: colInR,
+      y: 110,
+      kind: "pedestrian",
+      label: "PIESI",
+    },
+    {
+      id: "pedS",
+      role: "PEDESTRIAN",
+      x: colInL,
+      y: 718,
+      kind: "pedestrian",
+      label: "PIESI",
+    },
+    {
+      id: "pedW",
+      role: "PEDESTRIAN",
+      x: colOutL,
+      y: 235,
+      kind: "pedestrian",
+      label: "PIESI",
+    },
+    {
+      id: "pedE",
+      role: "PEDESTRIAN",
+      x: colOutR,
+      y: 585,
+      kind: "pedestrian",
+      label: "PIESI",
+    },
+
+    // Tramwaje STK (symetrycznie na wyspie centralnej)
+    {
+      id: "tramWE",
+      role: "TRAM_WE",
+      x: CX - 46,
+      y: CY + 45,
+      kind: "tram",
+      label: "W↔E",
+    },
+    {
+      id: "tramNS",
+      role: "TRAM_NS",
+      x: CX + 46,
+      y: CY + 45,
+      kind: "tram",
+      label: "N↔S",
+    },
+
+    // Sygnalizatory rowerowe (symetrycznie w narożnikach przy ścieżce rowerowej)
+    {
+      id: "bikeNW",
+      role: "BIKE",
+      x: CX - 180,
+      y: 175,
+      kind: "bike",
+      label: "ROWERY",
+    },
+    {
+      id: "bikeNE",
+      role: "BIKE",
+      x: CX + 180,
+      y: 175,
+      kind: "bike",
+      label: "ROWERY",
+    },
+    {
+      id: "bikeSE",
+      role: "BIKE",
+      x: CX + 180,
+      y: 645,
+      kind: "bike",
+      label: "ROWERY",
+    },
+    {
+      id: "bikeSW",
+      role: "BIKE",
+      x: CX - 180,
+      y: 645,
+      kind: "bike",
+      label: "ROWERY",
+    },
   ];
 }
 
@@ -61,7 +152,9 @@ export const AUTORSKIE: RoundaboutLayout = {
   cx: CX,
   cy: CY,
   ringOuter: RING,
-  ringLanes: [205, 180, 155],
+  ringLanes: [198, 170, 142],
+  bikeRingR: 229,
+  bikeArmOffset: 103,
   islandR: 108,
   cloverPad: 118,
   arms: [
@@ -127,44 +220,251 @@ export const AUTORSKIE: RoundaboutLayout = {
     },
   ],
   zebras: [
-    { dir: "north", out: 28, height: 18 },
-    { dir: "south", out: 28, height: 18 },
-    { dir: "west", out: 28, height: 18 },
-    { dir: "east", out: 28, height: 18 },
+    { dir: "north", out: 34, height: 16 },
+    { dir: "south", out: 34, height: 16 },
+    { dir: "west", out: 34, height: 16 },
+    { dir: "east", out: 34, height: 16 },
   ],
   stops: [
-    { dir: "north", out: 52, yieldOut: 6 },
-    { dir: "south", out: 52, yieldOut: 6 },
-    { dir: "west", out: 52, yieldOut: 6 },
-    { dir: "east", out: 52, yieldOut: 6 },
+    { dir: "north", out: 52, yieldOut: 2 },
+    { dir: "south", out: 52, yieldOut: 2 },
+    { dir: "west", out: 52, yieldOut: 2 },
+    { dir: "east", out: 52, yieldOut: 2 },
   ],
   signals: buildSignals(),
   tracks: [
     { kind: "we", y: 375, offsets: [-14, -5, 5, 14] },
     { kind: "ns", x: 500, offsets: [-14, -5, 5, 14] },
-    { kind: "arc", cx: 500 - 100, cy: 375 - 100, r: 88, a0: 0, a1: Math.PI * 0.5 },
-    { kind: "arc", cx: 500 - 100, cy: 375 - 100, r: 97, a0: 0, a1: Math.PI * 0.5 },
-    { kind: "arc", cx: 500 + 100, cy: 375 + 100, r: 88, a0: Math.PI, a1: Math.PI * 1.5 },
-    { kind: "arc", cx: 500 + 100, cy: 375 + 100, r: 97, a0: Math.PI, a1: Math.PI * 1.5 },
-    { kind: "arc", cx: 500 + 100, cy: 375 - 100, r: 88, a0: Math.PI * 0.5, a1: Math.PI },
-    { kind: "arc", cx: 500 + 100, cy: 375 - 100, r: 97, a0: Math.PI * 0.5, a1: Math.PI },
-    { kind: "arc", cx: 500 - 100, cy: 375 + 100, r: 88, a0: -Math.PI * 0.5, a1: 0 },
-    { kind: "arc", cx: 500 - 100, cy: 375 + 100, r: 97, a0: -Math.PI * 0.5, a1: 0 },
+    {
+      kind: "arc",
+      cx: 500 - 100,
+      cy: 375 - 100,
+      r: 88,
+      a0: 0,
+      a1: Math.PI * 0.5,
+    },
+    {
+      kind: "arc",
+      cx: 500 - 100,
+      cy: 375 - 100,
+      r: 97,
+      a0: 0,
+      a1: Math.PI * 0.5,
+    },
+    {
+      kind: "arc",
+      cx: 500 + 100,
+      cy: 375 + 100,
+      r: 88,
+      a0: Math.PI,
+      a1: Math.PI * 1.5,
+    },
+    {
+      kind: "arc",
+      cx: 500 + 100,
+      cy: 375 + 100,
+      r: 97,
+      a0: Math.PI,
+      a1: Math.PI * 1.5,
+    },
+    {
+      kind: "arc",
+      cx: 500 + 100,
+      cy: 375 - 100,
+      r: 88,
+      a0: Math.PI * 0.5,
+      a1: Math.PI,
+    },
+    {
+      kind: "arc",
+      cx: 500 + 100,
+      cy: 375 - 100,
+      r: 97,
+      a0: Math.PI * 0.5,
+      a1: Math.PI,
+    },
+    {
+      kind: "arc",
+      cx: 500 - 100,
+      cy: 375 + 100,
+      r: 88,
+      a0: -Math.PI * 0.5,
+      a1: 0,
+    },
+    {
+      kind: "arc",
+      cx: 500 - 100,
+      cy: 375 + 100,
+      r: 97,
+      a0: -Math.PI * 0.5,
+      a1: 0,
+    },
   ],
   vehicles: [
-    { id: "wL", color: "#a78bfa", role: "WEST", entry: "west", exit: "north", ringR: 155, laneOffset: 24, speed: 95, spawnDelay: 0.55 },
-    { id: "wM", color: "#fb7185", role: "WEST", entry: "west", exit: "east", ringR: 180, laneOffset: 48, speed: 95, spawnDelay: 0.25 },
-    { id: "wR", color: "#f59e0b", role: "WEST", entry: "west", exit: "south", ringR: 205, laneOffset: 72, speed: 95, spawnDelay: 0 },
-    { id: "eR", color: "#fbbf24", role: "EAST", entry: "east", exit: "north", ringR: 205, laneOffset: 72, speed: 95, spawnDelay: 0 },
-    { id: "eM", color: "#ec4899", role: "EAST", entry: "east", exit: "west", ringR: 180, laneOffset: 48, speed: 95, spawnDelay: 0.25 },
-    { id: "eL", color: "#38bdf8", role: "EAST", entry: "east", exit: "south", ringR: 155, laneOffset: 24, speed: 95, spawnDelay: 0.55 },
-    { id: "nR", color: "#34d399", role: "NORTH", entry: "north", exit: "west", ringR: 205, laneOffset: 72, speed: 95, spawnDelay: 0 },
-    { id: "nM", color: "#2dd4bf", role: "NORTH", entry: "north", exit: "south", ringR: 180, laneOffset: 48, speed: 95, spawnDelay: 0.25 },
-    // exitRingR mid — bez spirali na outer pod sR (S→E)
-    { id: "nL", color: "#60a5fa", role: "NORTH", entry: "north", exit: "east", ringR: 155, exitRingR: 180, laneOffset: 24, speed: 95, spawnDelay: 0.55 },
-    { id: "sR", color: "#f472b6", role: "SOUTH", entry: "south", exit: "east", ringR: 205, laneOffset: 72, speed: 95, spawnDelay: 0 },
-    { id: "sM", color: "#38bdf8", role: "SOUTH", entry: "south", exit: "north", ringR: 180, laneOffset: 48, speed: 95, spawnDelay: 0.25 },
-    { id: "sL", color: "#c084fc", role: "SOUTH", entry: "south", exit: "west", ringR: 155, laneOffset: 24, speed: 95, spawnDelay: 0.55 },
+    {
+      id: "wL",
+      color: "#a78bfa",
+      role: "WEST",
+      entry: "west",
+      exit: "north",
+      ringR: 142,
+      exitRingR: 142,
+      laneOffset: 24,
+      speed: 95,
+      spawnDelay: 0.55,
+    },
+    {
+      id: "wM",
+      color: "#fb7185",
+      role: "WEST",
+      entry: "west",
+      exit: "east",
+      ringR: 170,
+      exitRingR: 170,
+      laneOffset: 48,
+      speed: 95,
+      spawnDelay: 0.25,
+    },
+    {
+      id: "wR",
+      color: "#f59e0b",
+      role: "WEST",
+      entry: "west",
+      exit: "south",
+      ringR: 198,
+      exitRingR: 198,
+      laneOffset: 72,
+      speed: 95,
+      spawnDelay: 0,
+    },
+    {
+      id: "eR",
+      color: "#fbbf24",
+      role: "EAST",
+      entry: "east",
+      exit: "north",
+      ringR: 198,
+      exitRingR: 198,
+      laneOffset: 72,
+      speed: 95,
+      spawnDelay: 0,
+    },
+    {
+      id: "busE",
+      color: "#f59e0b",
+      kind: "bus",
+      role: "EAST",
+      entry: "east",
+      exit: "north",
+      ringR: 198,
+      exitRingR: 198,
+      laneOffset: 72,
+      speed: 82,
+      spawnDelay: 2.4,
+      busStop: {
+        xEnter: 955,
+        xStop: 885,
+        xExit: 810,
+        yBay: 268,
+        dwellSec: 1.8,
+      },
+    },
+    {
+      id: "eM",
+      color: "#ec4899",
+      role: "EAST",
+      entry: "east",
+      exit: "west",
+      ringR: 170,
+      exitRingR: 170,
+      laneOffset: 48,
+      speed: 95,
+      spawnDelay: 0.25,
+    },
+    {
+      id: "eL",
+      color: "#38bdf8",
+      role: "EAST",
+      entry: "east",
+      exit: "south",
+      ringR: 142,
+      exitRingR: 142,
+      laneOffset: 24,
+      speed: 95,
+      spawnDelay: 0.55,
+    },
+    {
+      id: "nR",
+      color: "#34d399",
+      role: "NORTH",
+      entry: "north",
+      exit: "west",
+      ringR: 198,
+      exitRingR: 198,
+      laneOffset: 72,
+      speed: 95,
+      spawnDelay: 0,
+    },
+    {
+      id: "nM",
+      color: "#2dd4bf",
+      role: "NORTH",
+      entry: "north",
+      exit: "south",
+      ringR: 170,
+      exitRingR: 170,
+      laneOffset: 48,
+      speed: 95,
+      spawnDelay: 0.25,
+    },
+    {
+      id: "nL",
+      color: "#60a5fa",
+      role: "NORTH",
+      entry: "north",
+      exit: "east",
+      ringR: 142,
+      exitRingR: 142,
+      laneOffset: 24,
+      speed: 95,
+      spawnDelay: 0.55,
+    },
+    {
+      id: "sR",
+      color: "#f472b6",
+      role: "SOUTH",
+      entry: "south",
+      exit: "east",
+      ringR: 198,
+      exitRingR: 198,
+      laneOffset: 72,
+      speed: 95,
+      spawnDelay: 0,
+    },
+    {
+      id: "sM",
+      color: "#38bdf8",
+      role: "SOUTH",
+      entry: "south",
+      exit: "north",
+      ringR: 170,
+      exitRingR: 170,
+      laneOffset: 48,
+      speed: 95,
+      spawnDelay: 0.25,
+    },
+    {
+      id: "sL",
+      color: "#c084fc",
+      role: "SOUTH",
+      entry: "south",
+      exit: "west",
+      ringR: 142,
+      exitRingR: 142,
+      laneOffset: 24,
+      speed: 95,
+      spawnDelay: 0.55,
+    },
   ],
   pedestrians: [
     { id: "pN", zebra: "north", fromStart: true },
@@ -173,5 +473,48 @@ export const AUTORSKIE: RoundaboutLayout = {
     { id: "pE", zebra: "east", fromStart: true },
     { id: "pN2", zebra: "north", fromStart: false },
     { id: "pW2", zebra: "west", fromStart: false },
+  ],
+  bikes: [
+    {
+      id: "bike1",
+      color: "#22d3ee",
+      entry: "west",
+      exit: "east",
+      speed: 78,
+      spawnDelay: 0,
+    },
+    {
+      id: "bike2",
+      color: "#a3e635",
+      entry: "east",
+      exit: "west",
+      speed: 78,
+      spawnDelay: 0.4,
+    },
+    {
+      id: "bike3",
+      color: "#fb923c",
+      entry: "south",
+      exit: "north",
+      speed: 78,
+      spawnDelay: 0.8,
+    },
+    {
+      id: "bike4",
+      color: "#e879f9",
+      entry: "north",
+      exit: "south",
+      speed: 78,
+      spawnDelay: 1.2,
+    },
+  ],
+  busBays: [
+    {
+      dir: "east",
+      x0: 810,
+      x1: 955,
+      yBay: 268,
+      label: "PRZYSTANEK",
+    },
   ],
 };

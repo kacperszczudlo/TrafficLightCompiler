@@ -1,4 +1,4 @@
-import type { Cardinal, Point } from "../layouts/types";
+import type { BusStopSpec, Cardinal, Point } from "../layouts/types";
 import type { Blinker } from "../components/actors";
 
 export interface PathSample {
@@ -169,6 +169,8 @@ export function createRoundaboutRoute(
     approachDist?: number;
     exitDist?: number;
     approachRingR?: number;
+    busStop?: BusStopSpec;
+    bikeBayBypass?: { x0: number; x1: number; yBypass: number };
   } = {},
 ): SimPath {
   const lane = Math.abs(opts.lane ?? 36);
@@ -177,8 +179,8 @@ export function createRoundaboutRoute(
   const approachRingR = opts.approachRingR ?? entryRingR;
   const steps = ccwSteps(entry, exit);
   const { start } = ccwSpan(entry, exit);
-  const filletIn = 0.24;
-  const filletOut = steps <= 1 ? 0.3 : 0.36;
+  const filletIn = 0.25;
+  const filletOut = 0.25;
 
   const pt = (ang: number, r: number) => ({
     x: cx + Math.cos(ang) * r,
@@ -196,7 +198,7 @@ export function createRoundaboutRoute(
     entryRingR,
   );
   const exitSnap = snapRing(
-    outboundLanePoint(exit, cx, cy, exitRingR, lane * 0.9),
+    outboundLanePoint(exit, cx, cy, exitRingR, lane),
     exitRingR,
   );
 
@@ -209,13 +211,12 @@ export function createRoundaboutRoute(
 
   const arcStart = entryAng - filletIn;
   const arcEnd = exitAng + filletOut;
-  const entryGate = pt(entryAng, entryRingR);
   const arcIn = pt(arcStart, entryRingR);
-  const exitGate = pt(exitAng, exitRingR);
   const exitArcPt = pt(arcEnd, exitRingR);
   const tIn = tangCCW(arcStart);
   const tExit = tangCCW(arcEnd);
   const ao = ARM_OUT[exit];
+  const ai = { x: -ARM_OUT[entry].x, y: -ARM_OUT[entry].y };
 
   const far: Record<Cardinal, Point> = {
     east: { x: cx + approachRingR + approachDist, y: cy - lane },
@@ -224,34 +225,35 @@ export function createRoundaboutRoute(
     north: { x: cx - lane, y: cy - approachRingR - approachDist },
   };
   const outFar: Record<Cardinal, Point> = {
-    east: { x: cx + approachRingR + exitDist, y: cy + lane * 0.9 },
-    west: { x: cx - approachRingR - exitDist, y: cy - lane * 0.9 },
-    south: { x: cx - lane * 0.9, y: cy + approachRingR + exitDist },
-    north: { x: cx + lane * 0.9, y: cy - approachRingR - exitDist },
+    east: { x: cx + approachRingR + exitDist, y: cy + lane },
+    west: { x: cx - approachRingR - exitDist, y: cy - lane },
+    south: { x: cx - lane, y: cy + approachRingR + exitDist },
+    north: { x: cx + lane, y: cy - approachRingR - exitDist },
   };
   const entryMid: Record<Cardinal, Point> = {
-    east: { x: entryGate.x + 55, y: far.east.y },
-    west: { x: entryGate.x - 55, y: far.west.y },
-    south: { x: far.south.x, y: entryGate.y + 55 },
-    north: { x: far.north.x, y: entryGate.y - 55 },
+    east: { x: cx + approachRingR, y: far.east.y },
+    west: { x: cx - approachRingR, y: far.west.y },
+    south: { x: far.south.x, y: cy + approachRingR },
+    north: { x: far.north.x, y: cy - approachRingR },
   };
 
   const a0 = far[entry];
   const d1 = outFar[exit];
   const em = entryMid[entry];
-  // Punkt na ramieniu zjazdu: ta sama laterala co outFar, za pierścieniem
+  // Punkt na granicy ramienia zjazdu: dokładnie w osi pasa wylotowego
   const xm: Point = {
-    east: { x: Math.max(exitGate.x + 75, cx + approachRingR + 40), y: d1.y },
-    west: { x: Math.min(exitGate.x - 75, cx - approachRingR - 40), y: d1.y },
-    south: { x: d1.x, y: Math.max(exitGate.y + 75, cy + approachRingR + 40) },
-    north: { x: d1.x, y: Math.min(exitGate.y - 75, cy - approachRingR - 40) },
+    east: { x: cx + approachRingR, y: d1.y },
+    west: { x: cx - approachRingR, y: d1.y },
+    south: { x: d1.x, y: cy + approachRingR },
+    north: { x: d1.x, y: cy - approachRingR },
   }[exit];
 
   // Wagi ≈ długości odcinków (nie równe %) — potem i tak remap po łuku
   const ringFrac = Math.min(0.55, 0.22 + steps * 0.1);
   const weights = [0.16, 0.14, ringFrac, 0.18, 0.12];
   const wSum = weights.reduce((s, w) => s + w, 0);
-  const handle = 72;
+  const handleIn = Math.hypot(arcIn.x - em.x, arcIn.y - em.y) * 0.42;
+  const handleOut = Math.hypot(xm.x - exitArcPt.x, xm.y - exitArcPt.y) * 0.42;
 
   /** Parametr u∈[0,1] wzdłuż segmentów (jeszcze nie po długości). */
   function sampleParam(uIn: number): PathSample {
@@ -259,8 +261,86 @@ export function createRoundaboutRoute(
     let u = uClamped * wSum;
     if (u <= weights[0]) {
       const t = u / weights[0];
+      const bx = lerp(a0.x, em.x, t);
+      const bs = opts.busStop;
+      const bb = opts.bikeBayBypass;
+      if (bb && entry === "east") {
+        const yLane = a0.y;
+        const xIn1 = bb.x1 + 24;
+        const xIn0 = bb.x1 - 8;
+        const xOut1 = bb.x0 + 8;
+        const xOut0 = bb.x0 - 24;
+        if (bx <= xIn1 && bx >= xIn0) {
+          const span = Math.max(1, xIn1 - xIn0);
+          const s = (xIn1 - bx) / span;
+          const sm = smoothstep(s);
+          const dsm = (6 * s * (1 - s)) / span;
+          return {
+            x: bx,
+            y: lerp(yLane, bb.yBypass, sm),
+            angle: Math.atan2((bb.yBypass - yLane) * dsm, -1),
+            blinker: "none",
+          };
+        }
+        if (bx < xIn0 && bx > xOut1) {
+          return { x: bx, y: bb.yBypass, angle: Math.PI, blinker: "none" };
+        }
+        if (bx <= xOut1 && bx >= xOut0) {
+          const span = Math.max(1, xOut1 - xOut0);
+          const s = (xOut1 - bx) / span;
+          const sm = smoothstep(s);
+          const dsm = (6 * s * (1 - s)) / span;
+          return {
+            x: bx,
+            y: lerp(bb.yBypass, yLane, sm),
+            angle: Math.atan2((yLane - bb.yBypass) * dsm, -1),
+            blinker: "none",
+          };
+        }
+      }
+      if (bs && entry === "east") {
+        const yLane = a0.y;
+        if (bx > bs.xEnter) {
+          return {
+            x: bx,
+            y: yLane,
+            angle: Math.PI,
+            blinker: bx < bs.xEnter + 35 ? "right" : "none",
+          };
+        }
+        if (bx >= bs.xStop) {
+          const span = Math.max(1, bs.xEnter - bs.xStop);
+          const s = (bs.xEnter - bx) / span;
+          const sm = smoothstep(s);
+          const dsm = (6 * s * (1 - s)) / span;
+          return {
+            x: bx,
+            y: lerp(yLane, bs.yBay, sm),
+            angle: Math.atan2((bs.yBay - yLane) * dsm, -1),
+            blinker: "right",
+          };
+        }
+        if (bx >= bs.xExit) {
+          const span = Math.max(1, bs.xStop - bs.xExit);
+          const s = (bs.xStop - bx) / span;
+          const sm = smoothstep(s);
+          const dsm = (6 * s * (1 - s)) / span;
+          return {
+            x: bx,
+            y: lerp(bs.yBay, yLane, sm),
+            angle: Math.atan2((yLane - bs.yBay) * dsm, -1),
+            blinker: "left",
+          };
+        }
+        return {
+          x: bx,
+          y: yLane,
+          angle: Math.PI,
+          blinker: bx > bs.xExit - 20 ? "left" : "none",
+        };
+      }
       return {
-        x: lerp(a0.x, em.x, t),
+        x: bx,
         y: lerp(a0.y, em.y, t),
         angle: Math.atan2(em.y - a0.y, em.x - a0.x),
         blinker: "none",
@@ -269,16 +349,9 @@ export function createRoundaboutRoute(
     u -= weights[0];
     if (u <= weights[1]) {
       const t = u / weights[1];
-      const handleIn = Math.min(
-        handle,
-        Math.hypot(arcIn.x - em.x, arcIn.y - em.y) * 0.45,
-      );
       const p = bezier(
         em,
-        {
-          x: em.x * 0.25 + entryGate.x * 0.75,
-          y: em.y * 0.25 + entryGate.y * 0.75,
-        },
+        { x: em.x + ai.x * handleIn, y: em.y + ai.y * handleIn },
         { x: arcIn.x - tIn.x * handleIn, y: arcIn.y - tIn.y * handleIn },
         arcIn,
         t,
@@ -309,10 +382,10 @@ export function createRoundaboutRoute(
       const p = bezier(
         exitArcPt,
         {
-          x: exitArcPt.x + tExit.x * handle,
-          y: exitArcPt.y + tExit.y * handle,
+          x: exitArcPt.x + tExit.x * handleOut,
+          y: exitArcPt.y + tExit.y * handleOut,
         },
-        { x: xm.x - ao.x * handle, y: xm.y - ao.y * handle },
+        { x: xm.x - ao.x * handleOut, y: xm.y - ao.y * handleOut },
         xm,
         t,
       );
@@ -332,7 +405,7 @@ export function createRoundaboutRoute(
   }
 
   // LUT: stała prędkość liniowa (progress ↔ dystans wzdłuż trasy)
-  const LUT_N = 64;
+  const LUT_N = 160;
   const lutU: number[] = [0];
   const lutS: number[] = [0];
   let prev = sampleParam(0);

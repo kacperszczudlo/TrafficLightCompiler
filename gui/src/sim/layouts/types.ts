@@ -42,7 +42,7 @@ export interface SignalSpec {
   role: string;
   x: number;
   y: number;
-  kind: "vehicle" | "pedestrian" | "tram";
+  kind: "vehicle" | "pedestrian" | "tram" | "bike";
   horizontal?: boolean;
   /** Krótka etykieta przy sygnale (np. „N”, „TRAM W↔E”). */
   label?: string;
@@ -61,9 +61,26 @@ export interface TrackSpec {
   a1?: number;
 }
 
+export interface BusStopSpec {
+  xEnter: number;
+  xStop: number;
+  xExit: number;
+  yBay: number;
+  dwellSec: number;
+}
+
+export interface BusBaySpec {
+  dir: Cardinal;
+  x0: number;
+  x1: number;
+  yBay: number;
+  label?: string;
+}
+
 export interface VehicleSpawn {
   id: string;
   color: string;
+  kind?: "car" | "bus";
   role: string;
   entry: Cardinal;
   exit: Cardinal;
@@ -77,6 +94,7 @@ export interface VehicleSpawn {
   startProgress?: number;
   /** Opóźnienie startu [s] na wlocie. */
   spawnDelay?: number;
+  busStop?: BusStopSpec;
 }
 
 export interface PedSpawn {
@@ -84,6 +102,16 @@ export interface PedSpawn {
   zebra: Cardinal;
   /** Start at sidewalk end. */
   fromStart: boolean;
+}
+
+export interface BikeSpawn {
+  id: string;
+  color: string;
+  entry: Cardinal;
+  exit: Cardinal;
+  /** Prędkość liniowa [px/s]. */
+  speed: number;
+  spawnDelay?: number;
 }
 
 export interface RoundaboutLayout {
@@ -96,6 +124,10 @@ export interface RoundaboutLayout {
   cy: number;
   ringOuter: number;
   ringLanes: number[];
+  /** Promień dedykowanej ścieżki rowerowej wokół ronda (opcjonalny). */
+  bikeRingR?: number;
+  /** Odstęp ścieżki rowerowej od osi ramion (opcjonalny). */
+  bikeArmOffset?: number;
   islandR: number;
   arms: ArmSpec[];
   zebras: ZebraSpec[];
@@ -104,5 +136,7 @@ export interface RoundaboutLayout {
   tracks: TrackSpec[];
   vehicles: VehicleSpawn[];
   pedestrians: PedSpawn[];
+  bikes?: BikeSpawn[];
+  busBays?: BusBaySpec[];
   cloverPad: number;
 }
