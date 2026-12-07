@@ -74,6 +74,12 @@ export class StageApp {
     }
   }
 
+  setLayout(layout: RoundaboutLayout) {
+    if (this.layout.id === layout.id) return;
+    this.layout = layout;
+    this.rebuildStatic();
+  }
+
   setDebug(enabled: boolean) {
     this.layers.debug.visible(enabled);
     this.layers.debug.batchDraw();
@@ -125,159 +131,164 @@ export class StageApp {
         listening: false,
       }),
     );
-    asphaltG.add(
-      new Konva.Circle({
-        x: cx,
-        y: cy,
-        radius: L.ringOuter,
-        fill: ASPHALT,
-        listening: false,
-      }),
-    );
-    // Clover: obetnij zielenią zewnętrzne narożniki krzyża (poza pierścieniem)
-    const pad = L.cloverPad;
-    (
-      [
-        [cx - L.ringOuter, cy - L.ringOuter],
-        [cx + L.ringOuter, cy - L.ringOuter],
-        [cx - L.ringOuter, cy + L.ringOuter],
-        [cx + L.ringOuter, cy + L.ringOuter],
-      ] as [number, number][]
-    ).forEach(([px, py], i) => {
-      const qx = i % 2 === 0 ? -1 : 1;
-      const qy = i < 2 ? -1 : 1;
+    const isCrossroads = L.kind === "crossroads";
+    if (!isCrossroads) {
       asphaltG.add(
-        new Konva.Arc({
-          x: px,
-          y: py,
-          innerRadius: 0,
-          outerRadius: pad,
-          angle: 90,
-          rotation:
-            qx < 0 && qy < 0
-              ? 180
-              : qx > 0 && qy < 0
-                ? 270
-                : qx < 0 && qy > 0
-                  ? 90
-                  : 0,
-          fill: "#131b15",
+        new Konva.Circle({
+          x: cx,
+          y: cy,
+          radius: L.ringOuter,
+          fill: ASPHALT,
           listening: false,
         }),
       );
-    });
-    // Island
-    asphaltG.add(
-      new Konva.Circle({
-        x: cx,
-        y: cy,
-        radius: L.islandR,
-        fill: "#1a271f",
-        stroke: "#2e4334",
-        strokeWidth: 2,
-      }),
-    );
-    // Wyspy rozdzielające wlot/wylot — dłuższe, żeby rondo wyglądało na podzielone (jak schemat)
-    L.arms.forEach((arm) => {
-      const base = arm.medianHalf + 2;
-      const tipIn = 22;
-      const tipOut = 48;
-      const pts: number[] = [];
-      if (arm.dir === "north") {
-        pts.push(
-          cx - base,
-          cy - L.ringOuter - tipOut,
-          cx + base,
-          cy - L.ringOuter - tipOut,
-          cx + base * 0.35,
-          cy - L.ringOuter + tipIn,
-          cx - base * 0.35,
-          cy - L.ringOuter + tipIn,
+      // Clover: obetnij zielenią zewnętrzne narożniki krzyża (poza pierścieniem)
+      const pad = L.cloverPad;
+      (
+        [
+          [cx - L.ringOuter, cy - L.ringOuter],
+          [cx + L.ringOuter, cy - L.ringOuter],
+          [cx - L.ringOuter, cy + L.ringOuter],
+          [cx + L.ringOuter, cy + L.ringOuter],
+        ] as [number, number][]
+      ).forEach(([px, py], i) => {
+        const qx = i % 2 === 0 ? -1 : 1;
+        const qy = i < 2 ? -1 : 1;
+        asphaltG.add(
+          new Konva.Arc({
+            x: px,
+            y: py,
+            innerRadius: 0,
+            outerRadius: pad,
+            angle: 90,
+            rotation:
+              qx < 0 && qy < 0
+                ? 180
+                : qx > 0 && qy < 0
+                  ? 270
+                  : qx < 0 && qy > 0
+                    ? 90
+                    : 0,
+            fill: "#131b15",
+            listening: false,
+          }),
         );
-      } else if (arm.dir === "south") {
-        pts.push(
-          cx - base,
-          cy + L.ringOuter + tipOut,
-          cx + base,
-          cy + L.ringOuter + tipOut,
-          cx + base * 0.35,
-          cy + L.ringOuter - tipIn,
-          cx - base * 0.35,
-          cy + L.ringOuter - tipIn,
-        );
-      } else if (arm.dir === "west") {
-        pts.push(
-          cx - L.ringOuter - tipOut,
-          cy - base,
-          cx - L.ringOuter - tipOut,
-          cy + base,
-          cx - L.ringOuter + tipIn,
-          cy + base * 0.35,
-          cx - L.ringOuter + tipIn,
-          cy - base * 0.35,
-        );
-      } else {
-        pts.push(
-          cx + L.ringOuter + tipOut,
-          cy - base,
-          cx + L.ringOuter + tipOut,
-          cy + base,
-          cx + L.ringOuter - tipIn,
-          cy + base * 0.35,
-          cx + L.ringOuter - tipIn,
-          cy - base * 0.35,
-        );
-      }
+      });
+      // Island
       asphaltG.add(
-        new Konva.Line({
-          points: pts,
-          closed: true,
+        new Konva.Circle({
+          x: cx,
+          y: cy,
+          radius: L.islandR,
           fill: "#1a271f",
           stroke: "#2e4334",
-          strokeWidth: 1.5,
+          strokeWidth: 2,
         }),
       );
-    });
+      // Wyspy rozdzielające wlot/wylot — dłuższe, żeby rondo wyglądało na podzielone (jak schemat)
+      L.arms.forEach((arm) => {
+        const base = arm.medianHalf + 2;
+        const tipIn = 22;
+        const tipOut = 48;
+        const pts: number[] = [];
+        if (arm.dir === "north") {
+          pts.push(
+            cx - base,
+            cy - L.ringOuter - tipOut,
+            cx + base,
+            cy - L.ringOuter - tipOut,
+            cx + base * 0.35,
+            cy - L.ringOuter + tipIn,
+            cx - base * 0.35,
+            cy - L.ringOuter + tipIn,
+          );
+        } else if (arm.dir === "south") {
+          pts.push(
+            cx - base,
+            cy + L.ringOuter + tipOut,
+            cx + base,
+            cy + L.ringOuter + tipOut,
+            cx + base * 0.35,
+            cy + L.ringOuter - tipIn,
+            cx - base * 0.35,
+            cy + L.ringOuter - tipIn,
+          );
+        } else if (arm.dir === "west") {
+          pts.push(
+            cx - L.ringOuter - tipOut,
+            cy - base,
+            cx - L.ringOuter - tipOut,
+            cy + base,
+            cx - L.ringOuter + tipIn,
+            cy + base * 0.35,
+            cx - L.ringOuter + tipIn,
+            cy - base * 0.35,
+          );
+        } else {
+          pts.push(
+            cx + L.ringOuter + tipOut,
+            cy - base,
+            cx + L.ringOuter + tipOut,
+            cy + base,
+            cx + L.ringOuter - tipIn,
+            cy + base * 0.35,
+            cx + L.ringOuter - tipIn,
+            cy - base * 0.35,
+          );
+        }
+        asphaltG.add(
+          new Konva.Line({
+            points: pts,
+            closed: true,
+            fill: "#1a271f",
+            stroke: "#2e4334",
+            strokeWidth: 1.5,
+          }),
+        );
+      });
+    }
     this.layers.asphalt.add(asphaltG);
 
-    // Przejazd kolejowy (lewa strona) — tory N–S + krzyż św. Andrzeja
-    const railX = 72;
     const TB = 800;
-    [-6, 6].forEach((o) => {
-      this.layers.tracks.add(
-        new Konva.Line({
-          points: [railX + o, -TB, railX + o, L.height + TB],
-          stroke: "#374151",
-          strokeWidth: 3,
-          listening: false,
-        }),
-      );
-    });
-    for (let y = -TB; y < L.height + TB; y += 28) {
-      this.layers.tracks.add(
-        new Konva.Line({
-          points: [railX - 14, y, railX + 14, y],
-          stroke: "#4b5563",
-          strokeWidth: 2,
+    if (!isCrossroads) {
+      // Przejazd kolejowy (lewa strona) — tory N–S + krzyż św. Andrzeja
+      const railX = 72;
+      [-6, 6].forEach((o) => {
+        this.layers.tracks.add(
+          new Konva.Line({
+            points: [railX + o, -TB, railX + o, L.height + TB],
+            stroke: "#374151",
+            strokeWidth: 3,
+            listening: false,
+          }),
+        );
+      });
+      for (let y = -TB; y < L.height + TB; y += 28) {
+        this.layers.tracks.add(
+          new Konva.Line({
+            points: [railX - 14, y, railX + 14, y],
+            stroke: "#4b5563",
+            strokeWidth: 2,
+            listening: false,
+          }),
+        );
+      }
+      // Krzyż ostrzegawczy przy wlocie W
+      const crossY = L.cy - L.arms[0].halfWidth - 36;
+      this.layers.markings.add(
+        new Konva.Text({
+          x: railX - 48,
+          y: crossY,
+          width: 40,
+          text: "×",
+          fontSize: 28,
+          fontStyle: "bold",
+          fill: "#f8fafc",
+          align: "center",
           listening: false,
         }),
       );
     }
-    // Krzyż ostrzegawczy przy wlocie W
-    const crossY = L.cy - L.arms[0].halfWidth - 36;
-    this.layers.markings.add(
-      new Konva.Text({
-        x: railX - 48,
-        y: crossY,
-        width: 40,
-        text: "×",
-        fontSize: 28,
-        fontStyle: "bold",
-        fill: "#f8fafc",
-        align: "center",
-        listening: false,
-      }),
-    );
 
     // Tracks tramwajowe (też z bleedem — widać do krawędzi panelu)
     L.tracks.forEach((t) => {
@@ -329,7 +340,9 @@ export class StageApp {
     });
 
     // Markings (czerwone spirale ze schematu — tylko w debug, nie na jezdni na stałe)
-    this.layers.markings.add(buildRingLaneLines(L));
+    if (!isCrossroads && L.ringLanes.length > 0) {
+      this.layers.markings.add(buildRingLaneLines(L));
+    }
     L.arms.forEach((arm) => {
       this.layers.markings.add(buildArmLaneDashes(L, arm));
       this.layers.markings.add(placeArmArrows(L, arm));
@@ -341,7 +354,9 @@ export class StageApp {
     L.stops.forEach((s) => {
       const arm = L.arms.find((a) => a.dir === s.dir)!;
       this.layers.markings.add(buildStopLine(L, s, arm));
-      this.layers.markings.add(buildYieldLine(L, s, arm));
+      if (s.yieldOut > 0) {
+        this.layers.markings.add(buildYieldLine(L, s, arm));
+      }
     });
 
     // Signals

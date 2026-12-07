@@ -2,6 +2,7 @@ import "./style.css";
 import { StageApp } from "./sim/StageApp";
 import { SimRuntime } from "./sim/SimRuntime";
 import { AUTORSKIE } from "./sim/layouts/autorskieRondo";
+import { DWUFAZOWE } from "./sim/layouts/skrzyzowanieDwufazowe";
 import { compileCode, fetchExamples } from "./api/compileClient";
 import type { DfaModel } from "./sim/signals";
 
@@ -343,6 +344,10 @@ async function doCompile() {
       if (toggleDebugBtn) toggleDebugBtn.disabled = false;
 
       activeIntersectionName.textContent = result.dfa.name;
+      const targetLayout = result.dfa.name.toLowerCase().includes("dwufazowe")
+        ? DWUFAZOWE
+        : AUTORSKIE;
+      sim.setLayout(targetLayout);
       sim.setDfa(result.dfa);
       sim.setRunning(true);
       playPauseText.textContent = "Zatrzymaj";

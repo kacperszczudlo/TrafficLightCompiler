@@ -1,6 +1,6 @@
 import Konva from "konva";
 import type { StageApp } from "./StageApp";
-import type { RoundaboutLayout, Cardinal } from "./layouts/types";
+import type { RoundaboutLayout, Cardinal, Point } from "./layouts/types";
 import {
   createRoundaboutRoute,
   stopPredicate,
@@ -8,6 +8,7 @@ import {
   ringLaneForExit,
   type SimPath,
 } from "./paths/roundaboutRoute";
+import { createCrossroadsRoute } from "./paths/crossroadsRoute";
 import {
   createCar,
   createPedestrian,
@@ -49,6 +50,7 @@ interface VehicleActor {
 
 interface PedActor {
   id: string;
+  role: string;
   node: Konva.Group;
   vertical: boolean;
   x: number;
@@ -129,6 +131,14 @@ export class SimRuntime {
   constructor(stageApp: StageApp) {
     this.stageApp = stageApp;
     this.layout = stageApp.layout;
+  }
+
+  setLayout(layout: RoundaboutLayout) {
+    if (this.layout.id === layout.id) return;
+    this.layout = layout;
+    this.stageApp.setLayout(layout);
+    this.spawnActors();
+    this.syncSignals();
   }
 
   setDfa(dfa: DfaModel | null) {
@@ -221,24 +231,36 @@ export class SimRuntime {
     const L = this.layout;
     const layer = this.stageApp.layers.actors;
 
+    const isCrossroads = L.kind === "crossroads";
     L.vehicles.forEach((v) => {
       const steps = ccwSteps(v.entry, v.exit);
       const exitRingR = v.exitRingR ?? ringLaneForExit(steps, L.ringLanes);
       const entryRingR = v.ringR;
-      const path = createRoundaboutRoute(
-        L.cx,
-        L.cy,
-        entryRingR,
-        exitRingR,
-        v.entry,
-        v.exit,
-        {
-          lane: Math.abs(v.laneOffset),
-          approachDist: SimRuntime.ARM_RUN,
-          exitDist: SimRuntime.ARM_RUN,
-          approachRingR: L.ringOuter,
-        },
-      );
+      const path = isCrossroads
+        ? createCrossroadsRoute(
+            L.cx,
+            L.cy,
+            L.ringOuter,
+            v.entry,
+            v.exit,
+            v.laneOffset,
+            SimRuntime.ARM_RUN,
+            SimRuntime.ARM_RUN,
+          )
+        : createRoundaboutRoute(
+            L.cx,
+            L.cy,
+            entryRingR,
+            exitRingR,
+            v.entry,
+            v.exit,
+            {
+              lane: Math.abs(v.laneOffset),
+              approachDist: SimRuntime.ARM_RUN,
+              exitDist: SimRuntime.ARM_RUN,
+              approachRingR: L.ringOuter,
+            },
+          );
       const stop = L.stops.find((s) => s.dir === v.entry)!;
       const pred = stopPredicate(
         v.entry,
@@ -255,37 +277,40 @@ export class SimRuntime {
       const start = path.sample(0);
       let railGateIn: number | null = null;
       let railGateOut: number | null = null;
-      if (start.x < westGate - 5) {
-        // Dalej przed belką — AABB auta nie styka barrier-W/E przy zamknięciu
-        railGateIn = path.progressAtStop(
-          (p) => Math.abs(p.y - L.cy) < hw + 30 && p.x >= westGate - 32,
-        );
-      }
-      // Zjazd na zachód — linia stop WSCHÓD toru (nie przejeżdżaj przez rogatki)
-      for (let t = 0.45; t <= 1.001; t += 0.004) {
-        const p = path.sample(Math.min(1, t));
-        const fx = Math.cos(p.angle);
-        if (
-          Math.abs(p.y - L.cy) < hw + 28 &&
-          fx < -0.25 &&
-          p.x <= eastGate + 32
-        ) {
-          railGateOut = t;
-          break;
+      if (!isCrossroads) {
+        if (start.x < westGate - 5) {
+          // Dalej przed belką — AABB auta nie styka barrier-W/E przy zamknięciu
+          railGateIn = path.progressAtStop(
+            (p: Point) =>
+              Math.abs(p.y - L.cy) < hw + 30 && p.x >= westGate - 32,
+          );
         }
-      }
-      // Wjazd ze wschodu przez tor (E→…): stop przed wschodnią belką
-      if (start.x > eastGate + 5 && railGateOut == null) {
-        for (let t = 0; t <= 0.55; t += 0.004) {
-          const p = path.sample(t);
+        // Zjazd na zachód — linia stop WSCHÓD toru (nie przejeżdżaj przez rogatki)
+        for (let t = 0.45; t <= 1.001; t += 0.004) {
+          const p = path.sample(Math.min(1, t));
           const fx = Math.cos(p.angle);
           if (
             Math.abs(p.y - L.cy) < hw + 28 &&
-            fx < -0.2 &&
+            fx < -0.25 &&
             p.x <= eastGate + 32
           ) {
             railGateOut = t;
             break;
+          }
+        }
+        // Wjazd ze wschodu przez tor (E→…): stop przed wschodnią belką
+        if (start.x > eastGate + 5 && railGateOut == null) {
+          for (let t = 0; t <= 0.55; t += 0.004) {
+            const p = path.sample(t);
+            const fx = Math.cos(p.angle);
+            if (
+              Math.abs(p.y - L.cy) < hw + 28 &&
+              fx < -0.2 &&
+              p.x <= eastGate + 32
+            ) {
+              railGateOut = t;
+              break;
+            }
           }
         }
       }
@@ -347,8 +372,14 @@ export class SimRuntime {
         endX = x;
       }
       node.position({ x: startX, y: startY });
+      const pedRole = isCrossroads
+        ? p.zebra === "north" || p.zebra === "south"
+          ? "PEDESTRIAN_WE"
+          : "PEDESTRIAN_NS"
+        : "PEDESTRIAN";
       this.peds.push({
         id: p.id,
+        role: pedRole,
         node,
         vertical,
         x: startX,
@@ -369,24 +400,40 @@ export class SimRuntime {
       });
     });
 
-    this.tramEWNode = createTram("ew");
-    this.tramWENode = createTram("we");
-    this.tramNSNode = createTram("ns");
-    this.tramSNNode = createTram("sn");
-    this.tramTurnNode = createTram("turn");
-    layer.add(this.tramEWNode);
-    layer.add(this.tramWENode);
-    layer.add(this.tramNSNode);
-    layer.add(this.tramSNNode);
-    layer.add(this.tramTurnNode);
-    this.tramTurnNode.visible(false); // wyłączony — łuk SW psuł tor/kolizje
+    const hasWeTrams = L.tracks.some((t) => t.kind === "we");
+    const hasNsTrams = L.tracks.some((t) => t.kind === "ns");
+    if (hasWeTrams) {
+      this.tramEWNode = createTram("ew");
+      this.tramWENode = createTram("we");
+      layer.add(this.tramEWNode);
+      layer.add(this.tramWENode);
+    } else {
+      this.tramEWNode = null;
+      this.tramWENode = null;
+    }
+    if (hasNsTrams) {
+      this.tramNSNode = createTram("ns");
+      this.tramSNNode = createTram("sn");
+      layer.add(this.tramNSNode);
+      layer.add(this.tramSNNode);
+    } else {
+      this.tramNSNode = null;
+      this.tramSNNode = null;
+    }
+    this.tramTurnNode = null;
     this.tramEW = 0.02;
     this.tramWE = 0.98;
     this.tramNS = 0.04;
     this.tramSN = 0.96;
-    this.spawnRailCrossing(layer);
+    if (!isCrossroads) {
+      this.spawnRailCrossing(layer);
+      this.poseTrain();
+    } else {
+      this.trainNode = null;
+      this.barriers = [];
+      this.barriersDown = false;
+    }
     this.poseTrams();
-    this.poseTrain();
   }
 
   private trainY(): number {
@@ -746,8 +793,6 @@ export class SimRuntime {
 
   private updateActors(dt: number) {
     const L = this.layout;
-    const pedSig = resolveSignal(this.dfa, this.stateIndex, "PEDESTRIAN");
-    const canPed = isSignalGreen(pedSig);
     // Trams: przeciwne kierunki = osobne tory; osie WE⊥NS = mutex + clearance
     const weGo = isSignalGreen(
       resolveSignal(this.dfa, this.stateIndex, "TRAM_WE"),
@@ -855,16 +900,22 @@ export class SimRuntime {
     }
     // Awaryjne przełamanie deadlocka: jeśli pociąg stoi > 5s z powodu blokady,
     // pojazdy na torach otrzymują bezwzględną ewakuację, a po 8s pociąg wznawia bieg.
-    if (!holdTrain || this.trainHoldSeconds > 8) {
-      this.trainT += dt * 0.09 * this.speed;
-      if (this.trainT > 1.25) this.trainT = -0.45;
+    const isCrossroads = L.kind === "crossroads";
+    if (!isCrossroads) {
+      if (!holdTrain || this.trainHoldSeconds > 8) {
+        this.trainT += dt * 0.09 * this.speed;
+        if (this.trainT > 1.25) this.trainT = -0.45;
+      }
+      this.poseTrain();
     }
-    this.poseTrain();
 
     this.poseTrams();
 
     // Piesi: jedno przejście chodnik→chodnik; po chwili respawn (bez ping-ponga)
     this.peds.forEach((p) => {
+      const canPed = isSignalGreen(
+        resolveSignal(this.dfa, this.stateIndex, p.role),
+      );
       if (p.done) {
         p.waitOff += dt * this.speed;
         if (p.waitOff > 6) {
@@ -1265,26 +1316,37 @@ export class SimRuntime {
       if (t < -0.02 || t > 1.02) return;
       out.push({ id, x, y, box: aabbFromCenter(x, y, tw, th, angle) });
     };
-    push("tram-EW", this.tramEW, this.tramMapX(this.tramEW), weSouth, 0);
-    push("tram-WE", this.tramWE, this.tramMapX(this.tramWE), weNorth, Math.PI);
-    push(
-      "tram-NS",
-      this.tramNS,
-      nsEast,
-      this.tramMapY(this.tramNS),
-      Math.PI * 0.5,
-    );
-    push(
-      "tram-SN",
-      this.tramSN,
-      nsWest,
-      this.tramMapY(this.tramSN),
-      -Math.PI * 0.5,
-    );
+    if (this.tramEWNode) {
+      push("tram-EW", this.tramEW, this.tramMapX(this.tramEW), weSouth, 0);
+      push(
+        "tram-WE",
+        this.tramWE,
+        this.tramMapX(this.tramWE),
+        weNorth,
+        Math.PI,
+      );
+    }
+    if (this.tramNSNode) {
+      push(
+        "tram-NS",
+        this.tramNS,
+        nsEast,
+        this.tramMapY(this.tramNS),
+        Math.PI * 0.5,
+      );
+      push(
+        "tram-SN",
+        this.tramSN,
+        nsWest,
+        this.tramMapY(this.tramSN),
+        -Math.PI * 0.5,
+      );
+    }
     return out;
   }
 
   private railThreat(): boolean {
+    if (this.layout.kind === "crossroads") return false;
     if (this.barriersDown) return true;
     const dist = Math.abs(this.trainY() - this.layout.cy);
     return this.trainT > -0.02 && this.trainT < 1.02 && dist < 520;
@@ -1317,6 +1379,7 @@ export class SimRuntime {
    * Zakaz wjazdu na przejazd, jeżeli za przejazdem w tym samym pasie nie ma wolnego miejsca.
    */
   private railCrossingBlockedAhead(v: VehicleActor): boolean {
+    if (this.layout.kind === "crossroads") return false;
     const L = this.layout;
     const hw = L.arms[0].halfWidth;
     const now = v.path.sample(Math.min(1, v.progress));
@@ -1416,6 +1479,7 @@ export class SimRuntime {
     id: string;
     box: ReturnType<typeof aabbFromCenter>;
   } | null {
+    if (this.layout.kind === "crossroads") return null;
     if (this.trainT < 0.02 || this.trainT > 0.98) return null;
     const y = this.trainY();
     // Pociąg w okolicy jezdni W–E — zawsze hitbox do kolizji
@@ -1429,6 +1493,7 @@ export class SimRuntime {
     id: string;
     box: ReturnType<typeof aabbFromCenter>;
   }[] {
+    if (this.layout.kind === "crossroads") return [];
     if (!this.barriersDown) return [];
     const L = this.layout;
     const hw = L.arms[0].halfWidth;
@@ -1787,9 +1852,13 @@ export class SimRuntime {
         if (lk.includes("poludnie")) return "SOUTH";
         if (lk.includes("zachod")) return "WEST";
         if (lk.includes("wschod")) return "EAST";
+        if (lk.includes("piesi_we") || lk.includes("piesi_ew"))
+          return "PEDESTRIAN_WE";
+        if (lk.includes("piesi_ns") || lk.includes("piesi_sn"))
+          return "PEDESTRIAN_NS";
+        if (lk.includes("pies")) return "PEDESTRIAN";
         if (lk.includes("_we")) return "TRAM_WE";
         if (lk.includes("_ns")) return "TRAM_NS";
-        if (lk.includes("pies")) return "PEDESTRIAN";
         return "";
       };
       // Stała kolejność: wloty → piesi → tramwaje
@@ -1801,8 +1870,10 @@ export class SimRuntime {
           SOUTH: 3,
           NORTH: 4,
           PEDESTRIAN: 5,
-          TRAM_WE: 6,
-          TRAM_NS: 7,
+          PEDESTRIAN_WE: 5,
+          PEDESTRIAN_NS: 6,
+          TRAM_WE: 7,
+          TRAM_NS: 8,
         };
         return rank[r] ?? 50;
       };
@@ -1826,14 +1897,16 @@ export class SimRuntime {
           });
         });
     }
-    // PKP — nie ma w DFA, stan z rogatek / pociągu
-    chips.push({
-      name: "PKP_Przejazd",
-      label: this.railHudStop ? "CZERW." : "ZIEL.",
-      cls: this.railHudStop ? "red" : "green",
-      countdown:
-        this.railHudCountdown > 0.05 ? this.railHudCountdown : undefined,
-    });
+    // PKP — nie ma w DFA, stan z rogatek / pociągu (tylko na rondzie)
+    if (this.layout.kind !== "crossroads") {
+      chips.push({
+        name: "PKP_Przejazd",
+        label: this.railHudStop ? "CZERW." : "ZIEL.",
+        cls: this.railHudStop ? "red" : "green",
+        countdown:
+          this.railHudCountdown > 0.05 ? this.railHudCountdown : undefined,
+      });
+    }
     return {
       stateId: st?.id || `q${this.stateIndex}`,
       stepLabel: `${this.stateIndex + 1} / ${this.dfa?.states.length || 0}`,
