@@ -146,8 +146,11 @@ export class SimRuntime {
   private collisionMsgs: string[] = [];
   /** Ile klatek z rzędu para AABB — banner tylko przy trwałym styku, nie przy otarciu. */
   private collisionStreak = new Map<string, number>();
-  /** Dystans dojazdu/zjazdu — poza krawędź layoutu (nie znikać w środku pasa). */
-  private static readonly ARM_RUN = 420;
+  /** Dystans dojazdu/zjazdu — poza krawędź layoutu (także na pełnym ekranie). */
+  private static readonly ARM_RUN = 950;
+  private static readonly TRAM_MX = 800;
+  private static readonly TRAM_MY = 800;
+  private static readonly TRAIN_MY = 600;
 
   constructor(stageApp: StageApp) {
     this.stageApp = stageApp;
@@ -510,7 +513,7 @@ export class SimRuntime {
   }
 
   private trainY(): number {
-    const M = 180;
+    const M = SimRuntime.TRAIN_MY;
     return -M + this.trainT * (this.layout.height + 2 * M);
   }
 
@@ -863,10 +866,8 @@ export class SimRuntime {
     const nsEast = L.cx + 9.5;
     const nsWest = L.cx - 9.5;
     // Margin poza layout — tram wyjeżdża za kadr (bleed), dopiero potem znika
-    const MX = 240;
-    const MY = 200;
-    const mapX = (t: number) => -MX + t * (L.width + 2 * MX);
-    const mapY = (t: number) => -MY + t * (L.height + 2 * MY);
+    const mapX = (t: number) => this.tramMapX(t);
+    const mapY = (t: number) => this.tramMapY(t);
     const onScreen = (t: number) => t > -0.02 && t < 1.02;
 
     if (this.tramEWNode) {
@@ -901,10 +902,13 @@ export class SimRuntime {
     const nsInJunction = this.tramAxisInJunction("ns");
     const weMayEnter = weGo && !nsInJunction;
     const nsMayEnter = nsGo && !weInJunction;
-    const tramStep = dt * 0.16 * this.speed;
-    // Dalej poza tarczą (x≈-166) — nie stój na pasie wlotu W pod nosem aut
-    const HOLD_LO = 0.05;
-    const HOLD_HI = 0.95;
+    const tramStepX =
+      (236.8 / (L.width + 2 * SimRuntime.TRAM_MX)) * dt * this.speed;
+    const tramStepY =
+      (184 / (L.height + 2 * SimRuntime.TRAM_MY)) * dt * this.speed;
+    // Poza kadrem także na szerokim ekranie — czeka przed wjazdem, nie na krawędzi
+    const HOLD_LO = 0.08;
+    const HOLD_HI = 0.92;
     const carBlockingTram = (
       axis: "we" | "ns",
       t: number,
@@ -936,15 +940,21 @@ export class SimRuntime {
       mayEnter: boolean,
     ) => {
       if (carBlockingTram(axis, t, dir)) return t;
-      const inJ = this.tramProgressInJunction(t);
-      const atRailHold = axis === "we" && dir > 0 && t > 0.13 && t < 0.22;
+      const tramStep = axis === "we" ? tramStepX : tramStepY;
+      const inJ = this.tramInJunction(axis, t);
+      const x = axis === "we" ? this.tramMapX(t) : 0;
+      const atRailHold =
+        axis === "we" &&
+        dir > 0 &&
+        x > RAIL_X - 120 &&
+        x <= RAIL_X - RAIL_STOP - 48;
       const committed =
         !atRailHold && (dir > 0 ? t > HOLD_LO + 0.01 : t < HOLD_HI - 0.01);
       if (mayEnter || inJ || committed) {
         let n = t + dir * tramStep;
         // Wyjedź za kadr, dopiero potem respawn
-        if (dir > 0 && n > 1.2) n = -0.2;
-        if (dir < 0 && n < -0.2) n = 1.2;
+        if (dir > 0 && n > 1.05) n = -0.05;
+        if (dir < 0 && n < -0.05) n = 1.05;
         return n;
       }
       const n = t + dir * tramStep;
@@ -1001,8 +1011,9 @@ export class SimRuntime {
     const isCrossroads = L.kind === "crossroads";
     if (!isCrossroads) {
       if (!holdTrain || this.trainHoldSeconds > 8) {
-        this.trainT += dt * 0.09 * this.speed;
-        if (this.trainT > 1.25) this.trainT = -0.45;
+        this.trainT +=
+          (100 / (L.height + 2 * SimRuntime.TRAIN_MY)) * dt * this.speed;
+        if (this.trainT > 1.1) this.trainT = -0.15;
       }
       this.poseTrain(dt);
     }
@@ -1315,10 +1326,10 @@ export class SimRuntime {
       const weX = this.tramMapX(this.tramWE);
       const nsY = this.tramMapY(this.tramNS);
       const snY = this.tramMapY(this.tramSN);
-      const ewActive = this.tramEW > 0.22 && this.tramEW < 0.78;
-      const weActive = this.tramWE > 0.22 && this.tramWE < 0.78;
-      const nsActive = this.tramNS > 0.18 && this.tramNS < 0.82;
-      const snActive = this.tramSN > 0.18 && this.tramSN < 0.82;
+      const ewActive = ewX > 85 && ewX < L.width - 85;
+      const weActive = weX > 85 && weX < L.width - 85;
+      const nsActive = nsY > 7 && nsY < L.height - 7;
+      const snActive = snY > 7 && snY < L.height - 7;
       let tramCorridor = false;
       if (v.progress > stopAt + 0.035 && v.progress < 0.78) {
         for (
@@ -1519,30 +1530,33 @@ export class SimRuntime {
   }
 
   /** Wąski pas środka — clearance, nie „parking” na wyspie. */
-  private tramProgressInJunction(t: number): boolean {
-    return t > 0.42 && t < 0.58;
+  private tramInJunction(axis: "we" | "ns", t: number): boolean {
+    if (axis === "we") {
+      return Math.abs(this.tramMapX(t) - this.layout.cx) < 120;
+    }
+    return Math.abs(this.tramMapY(t) - this.layout.cy) < 95;
   }
 
   private tramAxisInJunction(axis: "we" | "ns"): boolean {
     if (axis === "we") {
       return (
-        this.tramProgressInJunction(this.tramEW) ||
-        this.tramProgressInJunction(this.tramWE)
+        this.tramInJunction("we", this.tramEW) ||
+        this.tramInJunction("we", this.tramWE)
       );
     }
     return (
-      this.tramProgressInJunction(this.tramNS) ||
-      this.tramProgressInJunction(this.tramSN)
+      this.tramInJunction("ns", this.tramNS) ||
+      this.tramInJunction("ns", this.tramSN)
     );
   }
 
   private tramMapX(t: number): number {
-    const MX = 240;
+    const MX = SimRuntime.TRAM_MX;
     return -MX + t * (this.layout.width + 2 * MX);
   }
 
   private tramMapY(t: number): number {
-    const MY = 200;
+    const MY = SimRuntime.TRAM_MY;
     return -MY + t * (this.layout.height + 2 * MY);
   }
 
@@ -1671,9 +1685,11 @@ export class SimRuntime {
     if (oncoming) return true;
 
     if ((v.entry === "west" || v.entry === "east") && this.tramEWNode) {
+      const ewX = this.tramMapX(this.tramEW);
+      const weX = this.tramMapX(this.tramWE);
       if (
-        (this.tramEW > 0.15 && this.tramEW < 0.72) ||
-        (this.tramWE > 0.28 && this.tramWE < 0.85)
+        (ewX > -18 && ewX < this.layout.width - 174) ||
+        (weX > 174 && weX < this.layout.width + 18)
       ) {
         return true;
       }
@@ -1755,7 +1771,7 @@ export class SimRuntime {
   /** Tram W↔E: stop przed belką; jeśli już między belkami przy pociągu — jedź dalej (ewakuacja). */
   private advanceTramPastRail(t: number, dir: 1 | -1, next: number): number {
     if (!this.railThreat()) return next;
-    const MX = 240;
+    const MX = SimRuntime.TRAM_MX;
     const span = this.layout.width + 2 * MX;
     const halfLen = 52;
     const westT = (RAIL_X - RAIL_STOP - halfLen + MX) / span;

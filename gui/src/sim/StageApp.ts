@@ -97,7 +97,7 @@ export class StageApp {
     this.signalNodes.clear();
 
     // Bleed: prostokątne ramiona wychodzą poza layout → sięgają krawędzi panelu.
-    const BLEED = 800;
+    const BLEED = 900;
     this.layers.grass.add(
       new Konva.Rect({
         x: -BLEED,
@@ -250,7 +250,7 @@ export class StageApp {
     }
     this.layers.asphalt.add(asphaltG);
 
-    const TB = 800;
+    const TB = 900;
     if (!isCrossroads) {
       // Przejazd kolejowy (lewa strona) — tory N–S
       const railX = 72;
@@ -337,16 +337,16 @@ export class StageApp {
       // 8 ścieżek dojazdowych wzdłuż ramion poza krawędź planszy (prawa/lewa strona każdego ramienia)
       const feeders: number[][] = [
         // North (lewa i prawa strona ramienia N)
-        [cx - ao, -40, cx - ao, cy - dxJoin],
-        [cx + ao, -40, cx + ao, cy - dxJoin],
+        [cx - ao, -BLEED, cx - ao, cy - dxJoin],
+        [cx + ao, -BLEED, cx + ao, cy - dxJoin],
         // South
-        [cx - ao, cy + dxJoin, cx - ao, L.height + 40],
-        [cx + ao, cy + dxJoin, cx + ao, L.height + 40],
+        [cx - ao, cy + dxJoin, cx - ao, L.height + BLEED],
+        [cx + ao, cy + dxJoin, cx + ao, L.height + BLEED],
         // West
-        [-40, cy - ao, cx - dxJoin, cy - ao],
-        [-40, cy + ao, cx - dxJoin, cy + ao],
+        [-BLEED, cy - ao, cx - dxJoin, cy - ao],
+        [-BLEED, cy + ao, cx - dxJoin, cy + ao],
         // East (dolna strona prosto; górna omija zatokę autobusową od tyłu)
-        [cx + dxJoin, cy + ao, L.width + 40, cy + ao],
+        [cx + dxJoin, cy + ao, L.width + BLEED, cy + ao],
         bayEast
           ? [
               cx + dxJoin,
@@ -359,10 +359,10 @@ export class StageApp {
               bayEast.yBay - 24,
               bayEast.x1 + 24,
               cy - ao,
-              L.width + 40,
+              L.width + BLEED,
               cy - ao,
             ]
-          : [cx + dxJoin, cy - ao, L.width + 40, cy - ao],
+          : [cx + dxJoin, cy - ao, L.width + BLEED, cy - ao],
       ];
       feeders.forEach((pts) => {
         this.layers.markings.add(

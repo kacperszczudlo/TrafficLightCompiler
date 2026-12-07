@@ -232,7 +232,7 @@ export function buildArmLaneDashes(
     sepOffsets.add((outs[i - 1] + outs[i]) / 2);
 
   // Bleed poza layout — pasy ciągłe do krawędzi panelu (jak asfalt)
-  const EDGE = 800;
+  const EDGE = 900;
   sepOffsets.forEach((o) => {
     let points: number[];
     switch (arm.dir) {
