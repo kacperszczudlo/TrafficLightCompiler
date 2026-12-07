@@ -1,5 +1,6 @@
 import Konva from "konva";
 import type { RoundaboutLayout } from "./layouts/types";
+import { RAIL_X, RAIL_STOP } from "./layouts/autorskieRondo";
 import {
   buildArmLaneDashes,
   buildRingLaneLines,
@@ -251,7 +252,7 @@ export class StageApp {
 
     const TB = 800;
     if (!isCrossroads) {
-      // Przejazd kolejowy (lewa strona) — tory N–S + krzyż św. Andrzeja
+      // Przejazd kolejowy (lewa strona) — tory N–S
       const railX = 72;
       [-6, 6].forEach((o) => {
         this.layers.tracks.add(
@@ -273,21 +274,6 @@ export class StageApp {
           }),
         );
       }
-      // Krzyż ostrzegawczy przy wlocie W
-      const crossY = L.cy - L.arms[0].halfWidth - 36;
-      this.layers.markings.add(
-        new Konva.Text({
-          x: railX - 48,
-          y: crossY,
-          width: 40,
-          text: "×",
-          fontSize: 28,
-          fontStyle: "bold",
-          fill: "#f8fafc",
-          align: "center",
-          listening: false,
-        }),
-      );
     }
 
     // Tracks tramwajowe (też z bleedem — widać do krawędzi panelu)
@@ -342,6 +328,187 @@ export class StageApp {
     // Markings (czerwone spirale ze schematu — tylko w debug, nie na jezdni na stałe)
     if (!isCrossroads && L.ringLanes.length > 0) {
       this.layers.markings.add(buildRingLaneLines(L));
+    }
+    if (!isCrossroads && L.bikeRingR) {
+      const br = L.bikeRingR;
+      const ao = L.bikeArmOffset ?? 103;
+      const dxJoin = Math.sqrt(Math.max(1, br * br - ao * ao));
+      const bayEast = L.busBays?.find((b) => b.dir === "east");
+      // 8 ścieżek dojazdowych wzdłuż ramion poza krawędź planszy (prawa/lewa strona każdego ramienia)
+      const feeders: number[][] = [
+        // North (lewa i prawa strona ramienia N)
+        [cx - ao, -40, cx - ao, cy - dxJoin],
+        [cx + ao, -40, cx + ao, cy - dxJoin],
+        // South
+        [cx - ao, cy + dxJoin, cx - ao, L.height + 40],
+        [cx + ao, cy + dxJoin, cx + ao, L.height + 40],
+        // West
+        [-40, cy - ao, cx - dxJoin, cy - ao],
+        [-40, cy + ao, cx - dxJoin, cy + ao],
+        // East (dolna strona prosto; górna omija zatokę autobusową od tyłu)
+        [cx + dxJoin, cy + ao, L.width + 40, cy + ao],
+        bayEast
+          ? [
+              cx + dxJoin,
+              cy - ao,
+              bayEast.x0 - 24,
+              cy - ao,
+              bayEast.x0 + 8,
+              bayEast.yBay - 24,
+              bayEast.x1 - 8,
+              bayEast.yBay - 24,
+              bayEast.x1 + 24,
+              cy - ao,
+              L.width + 40,
+              cy - ao,
+            ]
+          : [cx + dxJoin, cy - ao, L.width + 40, cy - ao],
+      ];
+      feeders.forEach((pts) => {
+        this.layers.markings.add(
+          new Konva.Line({
+            points: pts,
+            stroke: "#2c140c",
+            strokeWidth: 15,
+            lineCap: "round",
+            lineJoin: "round",
+            listening: false,
+          }),
+        );
+        this.layers.markings.add(
+          new Konva.Line({
+            points: pts,
+            stroke: "#5c2818",
+            strokeWidth: 12,
+            lineCap: "round",
+            lineJoin: "round",
+            listening: false,
+          }),
+        );
+      });
+      this.layers.markings.add(
+        new Konva.Circle({
+          x: cx,
+          y: cy,
+          radius: br,
+          stroke: "#2c140c",
+          strokeWidth: 13,
+          listening: false,
+        }),
+      );
+      this.layers.markings.add(
+        new Konva.Circle({
+          x: cx,
+          y: cy,
+          radius: br,
+          stroke: "#5c2818",
+          strokeWidth: 10,
+          listening: false,
+        }),
+      );
+      const armHalf = Math.max(...L.arms.map((a) => a.halfWidth));
+      const span = Math.asin(Math.min(0.95, armHalf / br));
+      [0, Math.PI * 0.5, Math.PI, Math.PI * 1.5].forEach((baseA) => {
+        [br - 5.5, br + 5.5].forEach((edgeR) => {
+          const pts: number[] = [];
+          const steps = 12;
+          for (let i = 0; i <= steps; i++) {
+            const a = baseA - span + (2 * span * i) / steps;
+            pts.push(cx + Math.cos(a) * edgeR, cy + Math.sin(a) * edgeR);
+          }
+          this.layers.markings.add(
+            new Konva.Line({
+              points: pts,
+              stroke: "#f8fafc",
+              strokeWidth: 1.5,
+              dash: [7, 7],
+              listening: false,
+            }),
+          );
+        });
+        // Linia zatrzymania dla rowerzystów przed wlotem (jazda CCW: od baseA + span)
+        const stopA = baseA + span + 0.04;
+        this.layers.markings.add(
+          new Konva.Line({
+            points: [
+              cx + Math.cos(stopA) * (br - 5.5),
+              cy + Math.sin(stopA) * (br - 5.5),
+              cx + Math.cos(stopA) * (br + 5.5),
+              cy + Math.sin(stopA) * (br + 5.5),
+            ],
+            stroke: "#f8fafc",
+            strokeWidth: 2.5,
+            listening: false,
+          }),
+        );
+      });
+      // Linie zatrzymania dla rowerzystów przed rogatkami przejazdu PKP (ramię W)
+      [RAIL_X - RAIL_STOP - 10, RAIL_X + RAIL_STOP + 10].forEach((rx) => {
+        [cy - ao, cy + ao].forEach((ry) => {
+          this.layers.markings.add(
+            new Konva.Line({
+              points: [rx, ry - 5.5, rx, ry + 5.5],
+              stroke: "#f8fafc",
+              strokeWidth: 2.5,
+              listening: false,
+            }),
+          );
+        });
+      });
+    }
+    if (L.busBays?.length) {
+      L.busBays.forEach((bay) => {
+        const arm = L.arms.find((a) => a.dir === bay.dir);
+        const hw = arm?.halfWidth ?? 90;
+        const curbY = cy - hw;
+        const bayTop = bay.yBay - 12;
+        const xMid0 = bay.x0 + 26;
+        const xMid1 = bay.x1 - 26;
+        // Zatoka autobusowa przy krawężniku
+        this.layers.asphalt.add(
+          new Konva.Line({
+            points: [
+              bay.x1,
+              curbY,
+              xMid1,
+              bayTop,
+              xMid0,
+              bayTop,
+              bay.x0,
+              curbY,
+            ],
+            closed: true,
+            fill: "#1e293b",
+            stroke: "#475569",
+            strokeWidth: 1.5,
+            listening: false,
+          }),
+        );
+        // Przerywana linia oddzielająca zatokę od pasa ruchu
+        this.layers.markings.add(
+          new Konva.Line({
+            points: [bay.x0 + 8, curbY, bay.x1 - 8, curbY],
+            stroke: "#fbbf24",
+            strokeWidth: 1.5,
+            dash: [8, 6],
+            listening: false,
+          }),
+        );
+        // Napis BUS na zatoce
+        this.layers.markings.add(
+          new Konva.Text({
+            x: (bay.x0 + bay.x1) / 2 - 18,
+            y: bay.yBay - 5,
+            width: 36,
+            text: "BUS",
+            fontSize: 10,
+            fontStyle: "bold",
+            fill: "rgba(251, 191, 36, 0.85)",
+            align: "center",
+            listening: false,
+          }),
+        );
+      });
     }
     L.arms.forEach((arm) => {
       this.layers.markings.add(buildArmLaneDashes(L, arm));

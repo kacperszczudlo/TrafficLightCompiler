@@ -11,7 +11,9 @@ import {
 import { createCrossroadsRoute } from "./paths/crossroadsRoute";
 import {
   createCar,
+  createBus,
   createPedestrian,
+  createBike,
   createTram,
   poseActor,
   poseTram,
@@ -46,6 +48,12 @@ interface VehicleActor {
   waitTimer: number;
   /** Pozostały czas przed pierwszym ruchem (wyrównany start). */
   spawnHold: number;
+  isBus?: boolean;
+  busStopProgress?: number | null;
+  busDwellSec?: number;
+  busDwellLeft?: number;
+  busDwelled?: boolean;
+  busMergeX?: [number, number];
 }
 
 interface PedActor {
@@ -70,6 +78,17 @@ interface PedActor {
   crossing: boolean;
   /** Czas poza jezdnią po przejściu — potem respawn. */
   waitOff: number;
+}
+
+interface BikeActor {
+  id: string;
+  node: Konva.Group;
+  path: SimPath;
+  progress: number;
+  speedPx: number;
+  spawnHold: number;
+  waitTimer: number;
+  crossingArm: Cardinal | null;
 }
 
 export interface SimHud {
@@ -97,6 +116,7 @@ export class SimRuntime {
   private onPausedByCollision: (() => void) | null = null;
   private vehicles: VehicleActor[] = [];
   private peds: PedActor[] = [];
+  private bikes: BikeActor[] = [];
   /** Progress 0→1 along dedicated track; opposite directions never share a rail. */
   private tramEW = 0.2; // W→E on southern WE track
   private tramWE = 0.65; // E→W on northern WE track
@@ -116,6 +136,7 @@ export class SimRuntime {
   /** Rogatki: zachód/wschód toru × północ/południe jezdni. */
   private barriers: Konva.Group[] = [];
   private barriersDown = false;
+  private barrierAnim = 0;
   private railLightW: Konva.Group | null = null;
   private railLightE: Konva.Group | null = null;
   /** HUD PKP: czerwone gdy zamknięte / zagrożenie, inaczej zielone + countdown. */
@@ -228,6 +249,7 @@ export class SimRuntime {
     this.stageApp.clearActors();
     this.vehicles = [];
     this.peds = [];
+    this.bikes = [];
     const L = this.layout;
     const layer = this.stageApp.layers.actors;
 
@@ -259,6 +281,7 @@ export class SimRuntime {
               approachDist: SimRuntime.ARM_RUN,
               exitDist: SimRuntime.ARM_RUN,
               approachRingR: L.ringOuter,
+              busStop: v.busStop,
             },
           );
       const stop = L.stops.find((s) => s.dir === v.entry)!;
@@ -268,7 +291,7 @@ export class SimRuntime {
         L.cy,
         L.ringOuter,
         stop.out,
-        18,
+        v.kind === "bus" ? 23 : 18,
       );
       const stopProgress = path.progressAtStop(pred);
       const hw = L.arms[0].halfWidth;
@@ -279,26 +302,26 @@ export class SimRuntime {
       let railGateOut: number | null = null;
       if (!isCrossroads) {
         if (start.x < westGate - 5) {
-          // Dalej przed belką — AABB auta nie styka barrier-W/E przy zamknięciu
+          // Stop przed zachodnią linią zatrzymania PKP (westGate - 10)
           railGateIn = path.progressAtStop(
             (p: Point) =>
-              Math.abs(p.y - L.cy) < hw + 30 && p.x >= westGate - 32,
+              Math.abs(p.y - L.cy) < hw + 30 && p.x >= westGate - 28,
           );
         }
-        // Zjazd na zachód — linia stop WSCHÓD toru (nie przejeżdżaj przez rogatki)
+        // Zjazd na zachód — linia stop WSCHÓD toru (eastGate + 10)
         for (let t = 0.45; t <= 1.001; t += 0.004) {
           const p = path.sample(Math.min(1, t));
           const fx = Math.cos(p.angle);
           if (
             Math.abs(p.y - L.cy) < hw + 28 &&
             fx < -0.25 &&
-            p.x <= eastGate + 32
+            p.x <= eastGate + 28
           ) {
             railGateOut = t;
             break;
           }
         }
-        // Wjazd ze wschodu przez tor (E→…): stop przed wschodnią belką
+        // Wjazd ze wschodu przez tor (E→…): stop przed wschodnią linią zatrzymania
         if (start.x > eastGate + 5 && railGateOut == null) {
           for (let t = 0; t <= 0.55; t += 0.004) {
             const p = path.sample(t);
@@ -306,7 +329,7 @@ export class SimRuntime {
             if (
               Math.abs(p.y - L.cy) < hw + 28 &&
               fx < -0.2 &&
-              p.x <= eastGate + 32
+              p.x <= eastGate + 28
             ) {
               railGateOut = t;
               break;
@@ -314,7 +337,12 @@ export class SimRuntime {
           }
         }
       }
-      const node = createCar(v.color, v.id);
+      const isBus = v.kind === "bus";
+      const node = isBus ? createBus(v.color, v.id) : createCar(v.color, v.id);
+      const busStopProgress =
+        v.busStop != null
+          ? path.progressAtStop((p: Point) => p.x <= v.busStop!.xStop)
+          : null;
       layer.add(node);
       const progress = 0;
       const sample = path.sample(progress);
@@ -333,6 +361,12 @@ export class SimRuntime {
         railGateOut,
         waitTimer: 0,
         spawnHold: v.spawnDelay ?? 0,
+        isBus,
+        busStopProgress,
+        busDwellSec: v.busStop?.dwellSec ?? 0,
+        busDwellLeft: v.busStop?.dwellSec ?? 0,
+        busDwelled: false,
+        busMergeX: v.busStop ? [v.busStop.xExit, v.busStop.xStop] : undefined,
       });
     });
 
@@ -340,8 +374,8 @@ export class SimRuntime {
       const z = L.zebras.find((zz) => zz.dir === p.zebra)!;
       const arm = L.arms.find((a) => a.dir === p.zebra)!;
       const dist = L.ringOuter + z.out;
-      const curb = Math.min(arm.halfWidth - 2, 70);
-      const walkPad = 42; // głęboko na trawniku/chodniku — nie na asfalcie
+      const curb = arm.halfWidth - 2;
+      const walkPad = L.bikeRingR ? 30 : 28; // poza jezdnią i poza ścieżką rowerową
       const node = createPedestrian(p.id);
       layer.add(node);
       let vertical = false;
@@ -400,6 +434,45 @@ export class SimRuntime {
       });
     });
 
+    if (!isCrossroads && L.bikeRingR && L.bikes?.length) {
+      const br = L.bikeRingR;
+      const ao = L.bikeArmOffset ?? 103;
+      const bayEast = L.busBays?.find((bay) => bay.dir === "east");
+      L.bikes.forEach((b) => {
+        const path = createRoundaboutRoute(
+          L.cx,
+          L.cy,
+          br,
+          br,
+          b.entry,
+          b.exit,
+          {
+            lane: ao,
+            approachDist: SimRuntime.ARM_RUN,
+            exitDist: SimRuntime.ARM_RUN,
+            approachRingR: br + 14,
+            bikeBayBypass: bayEast
+              ? { x0: bayEast.x0, x1: bayEast.x1, yBypass: bayEast.yBay - 24 }
+              : undefined,
+          },
+        );
+        const node = createBike(b.color, b.id);
+        const s = path.sample(0);
+        poseTram(node, s.x, s.y, s.angle);
+        layer.add(node);
+        this.bikes.push({
+          id: b.id,
+          node,
+          path,
+          progress: 0,
+          speedPx: b.speed,
+          spawnHold: b.spawnDelay ?? 0,
+          waitTimer: 0,
+          crossingArm: null,
+        });
+      });
+    }
+
     const hasWeTrams = L.tracks.some((t) => t.kind === "we");
     const hasNsTrams = L.tracks.some((t) => t.kind === "ns");
     if (hasWeTrams) {
@@ -449,7 +522,8 @@ export class SimRuntime {
     const marks = this.stageApp.layers.markings;
     const sigs = this.stageApp.layers.signals;
 
-    // Linie stop — krótkie kreski na pasach wlotu (nie „ramka” przez całą jezdnię)
+    // Linie stop przed rogatkami — wyrównane z liniami zatrzymania rowerzystów
+    marks.find(".rail-stop").forEach((n) => n.destroy());
     const paintStop = (x: number) => {
       for (let y = L.cy - hw + 10; y < L.cy + hw - 10; y += 22) {
         marks.add(
@@ -457,13 +531,14 @@ export class SimRuntime {
             points: [x, y, x, y + 12],
             stroke: "#f8fafc",
             strokeWidth: 3,
+            name: "rail-stop",
             listening: false,
           }),
         );
       }
     };
-    paintStop(westStop);
-    paintStop(eastStop);
+    paintStop(westStop - 10);
+    paintStop(eastStop + 10);
 
     this.trainNode = new Konva.Group({ name: "train", listening: false });
     this.trainNode.add(
@@ -538,7 +613,7 @@ export class SimRuntime {
       g.add(
         new Konva.Text({
           x: -28,
-          y: 6,
+          y: -68,
           width: 56,
           text: "",
           fontSize: 14,
@@ -551,21 +626,68 @@ export class SimRuntime {
       sigs.add(g);
       return g;
     };
-    this.railLightW = mkRailLight(westStop - 28, L.cy + hw + 58, "rail-sig-w");
-    this.railLightE = mkRailLight(eastStop + 28, L.cy - hw - 58, "rail-sig-e");
+    this.railLightW?.destroy();
+    this.railLightE?.destroy();
+    this.barriers.forEach((b) => b.destroy());
+    this.railLightW = mkRailLight(
+      Math.max(28, westStop - 4),
+      L.cy + hw + 114,
+      "rail-sig-w",
+    );
+    this.railLightE = mkRailLight(eastStop + 28, L.cy - hw - 64, "rail-sig-e");
 
     /**
-     * Rogatka top-down: jedna belka na stronę toru.
-     * Zamknięta = pasek w poprzek jezdni (N–S). Otwarta = krótki kikut przy krawężniku.
+     * Rogatka top-down: dwie połówki na stronę toru (obejmują jezdnię oraz ścieżki rowerowe),
+     * płynnie opuszczane do środka i unoszone symetrycznie na pobocza.
      */
     this.barriers = [];
+    this.barrierAnim = 0;
+    const barrierHalf = L.bikeRingR ? (L.bikeArmOffset ?? 103) + 12 : hw;
+    const mkHalfArm = (dirY: 1 | -1, name: string) => {
+      const arm = new Konva.Group({
+        x: 0,
+        y: dirY > 0 ? -barrierHalf - 4 : barrierHalf + 4,
+        name,
+        listening: false,
+      });
+      const len = barrierHalf + 1;
+      const y0 = dirY > 0 ? 0 : -len;
+      arm.add(
+        new Konva.Rect({
+          x: -5,
+          y: y0,
+          width: 10,
+          height: len,
+          fill: "#f8fafc",
+          stroke: "#0f172a",
+          strokeWidth: 1,
+          cornerRadius: 2,
+        }),
+      );
+      const stripes = 6;
+      const step = (len - 6) / stripes;
+      for (let i = 0; i < stripes; i++) {
+        arm.add(
+          new Konva.Rect({
+            x: -5,
+            y: y0 + 3 + i * step,
+            width: 10,
+            height: step * 0.55,
+            fill: "#ef4444",
+          }),
+        );
+      }
+      return arm;
+    };
+
     const mkBoom = (x: number, foldAway: 1 | -1, name: string) => {
       const g = new Konva.Group({ x, y: L.cy, name, listening: false });
-      // Słupki przy krawężnikach
+      g.setAttr("foldAway", foldAway);
+      // Słupki przy zewnętrznej krawędzi (poza ścieżką rowerową)
       g.add(
         new Konva.Rect({
           x: -5,
-          y: -hw - 10,
+          y: -barrierHalf - 9,
           width: 10,
           height: 10,
           fill: "#475569",
@@ -575,68 +697,20 @@ export class SimRuntime {
       g.add(
         new Konva.Rect({
           x: -5,
-          y: hw,
+          y: barrierHalf - 1,
           width: 10,
           height: 10,
           fill: "#475569",
           cornerRadius: 2,
         }),
       );
-      // Zamknięta: jedna ciągła belka w poprzek jezdni + paski
-      const closed = new Konva.Group({ name: "closed", visible: false });
-      closed.add(
-        new Konva.Rect({
-          x: -6,
-          y: -hw + 2,
-          width: 12,
-          height: 2 * hw - 4,
-          fill: "#f8fafc",
-          stroke: "#0f172a",
-          strokeWidth: 1,
-        }),
-      );
-      for (let i = 0; i < 9; i++) {
-        closed.add(
-          new Konva.Rect({
-            x: -6,
-            y: -hw + 6 + i * ((2 * hw - 12) / 9),
-            width: 12,
-            height: 10,
-            fill: "#ef4444",
-          }),
-        );
-      }
-      g.add(closed);
-      // Otwarta: belka na trawie, OD torów (poza asfaltem)
-      const open = new Konva.Group({ name: "open", visible: true });
-      open.add(
-        new Konva.Rect({
-          x: foldAway > 0 ? 10 : -70,
-          y: -hw - 16,
-          width: 60,
-          height: 10,
-          fill: "#f8fafc",
-          stroke: "#0f172a",
-          strokeWidth: 1,
-        }),
-      );
-      for (let i = 0; i < 4; i++) {
-        open.add(
-          new Konva.Rect({
-            x: foldAway > 0 ? 14 + i * 14 : -66 + i * 14,
-            y: -hw - 16,
-            width: 10,
-            height: 10,
-            fill: "#ef4444",
-          }),
-        );
-      }
-      g.add(open);
+      g.add(mkHalfArm(1, "arm-top"));
+      g.add(mkHalfArm(-1, "arm-bot"));
       sigs.add(g);
       this.barriers.push(g);
       return g;
     };
-    // Zachód: złóż w lewo (−); wschód: w prawo (+)
+    // Zachód: złóż lekko na zewnątrz (−); wschód: na zewnątrz (+)
     mkBoom(westStop, -1, "boom-w");
     mkBoom(eastStop, 1, "boom-e");
     this.trainT = -0.5;
@@ -652,7 +726,7 @@ export class SimRuntime {
     const west = RAIL_X - RAIL_STOP;
     const east = RAIL_X + RAIL_STOP;
     const onTracks = (x: number, y: number) =>
-      x > west + 2 && x < east - 2 && Math.abs(y - L.cy) < hw + 14;
+      x > west + 2 && x < east - 2 && Math.abs(y - L.cy) < hw + 28;
     if (
       this.vehicles.some((v) => {
         const s = v.path.sample(Math.min(1, v.progress));
@@ -671,10 +745,18 @@ export class SimRuntime {
         return true;
     }
     if (this.peds.some((p) => !p.done && onTracks(p.x, p.y))) return true;
+    if (
+      this.bikes.some((b) => {
+        if (b.spawnHold > 0 || b.progress >= 1) return false;
+        const bs = b.path.sample(b.progress);
+        return onTracks(bs.x, bs.y);
+      })
+    )
+      return true;
     return false;
   }
 
-  private poseTrain() {
+  private poseTrain(dt: number = 0) {
     const L = this.layout;
     const y = this.trainY();
     if (this.trainNode) {
@@ -694,11 +776,26 @@ export class SimRuntime {
     } else {
       this.barriersDown = true;
     }
+    const targetAnim = this.barriersDown ? 1 : 0;
+    const animStep = Math.min(1, dt * 2.8 * this.speed);
+    if (this.barrierAnim < targetAnim) {
+      this.barrierAnim = Math.min(targetAnim, this.barrierAnim + animStep);
+    } else if (this.barrierAnim > targetAnim) {
+      this.barrierAnim = Math.max(targetAnim, this.barrierAnim - animStep);
+    }
+    const openFrac = 1 - this.barrierAnim;
     for (const b of this.barriers) {
-      const closed = b.findOne(".closed") as Konva.Group | null;
-      const open = b.findOne(".open") as Konva.Group | null;
-      if (closed) closed.visible(this.barriersDown);
-      if (open) open.visible(!this.barriersDown);
+      const foldAway = (b.getAttr("foldAway") as number) || 1;
+      const armTop = b.findOne(".arm-top") as Konva.Group | null;
+      const armBot = b.findOne(".arm-bot") as Konva.Group | null;
+      if (armTop) {
+        armTop.scaleY(1);
+        armTop.rotation(-foldAway * 90 * openFrac);
+      }
+      if (armBot) {
+        armBot.scaleY(1);
+        armBot.rotation(foldAway * 90 * openFrac);
+      }
     }
     const etaSec = this.railCountdownSec(wantClose);
     const stop = this.barriersDown || wantClose;
@@ -907,7 +1004,7 @@ export class SimRuntime {
         this.trainT += dt * 0.09 * this.speed;
         if (this.trainT > 1.25) this.trainT = -0.45;
       }
-      this.poseTrain();
+      this.poseTrain(dt);
     }
 
     this.poseTrams();
@@ -984,6 +1081,103 @@ export class SimRuntime {
       p.node.position({ x: p.x, y: p.y });
     });
 
+    // Rowerzyści: dojazd ścieżką z krawędzi planszy → rondo (r=228, światło ROWERY) → wyjazd
+    if (this.bikes.length > 0 && L.bikeRingR) {
+      const br = L.bikeRingR;
+      const hw = L.arms[0].halfWidth;
+      const armHalfAng = Math.asin(Math.min(0.95, (hw + 6) / br));
+      const canBikeCross = isSignalGreen(
+        resolveSignal(this.dfa, this.stateIndex, "BIKE"),
+      );
+      const armAtPos = (px: number, py: number): Cardinal | null => {
+        if (Math.abs(Math.hypot(px - L.cx, py - L.cy) - br) > 18) return null;
+        const ang = Math.atan2(py - L.cy, px - L.cx);
+        const defs: [Cardinal, number][] = [
+          ["east", 0],
+          ["south", Math.PI * 0.5],
+          ["west", Math.PI],
+          ["north", -Math.PI * 0.5],
+        ];
+        for (const [dir, base] of defs) {
+          let d = ang - base;
+          while (d > Math.PI) d -= Math.PI * 2;
+          while (d < -Math.PI) d += Math.PI * 2;
+          if (Math.abs(d) <= armHalfAng) return dir;
+        }
+        return null;
+      };
+      this.bikes.forEach((b) => {
+        if (b.spawnHold > 0) {
+          b.spawnHold -= dt * this.speed;
+          return;
+        }
+        if (b.progress >= 1) {
+          b.crossingArm = null;
+          b.waitTimer += dt * this.speed;
+          if (b.waitTimer > 2.0) {
+            b.progress = 0;
+            b.waitTimer = 0;
+            b.spawnHold = 0.5;
+          }
+          return;
+        }
+        const cur = b.path.sample(b.progress);
+        const step = (b.speedPx / Math.max(b.path.length, 1)) * dt * this.speed;
+        const nextProg = Math.min(1, b.progress + step);
+        const nxt = b.path.sample(nextProg);
+
+        const curArm = armAtPos(cur.x, cur.y);
+        const nextArm = armAtPos(nxt.x, nxt.y);
+        if (!curArm && nextArm && !canBikeCross) {
+          b.crossingArm = null;
+          return;
+        }
+        // Przejazd PKP na ramieniu W — rogatki obowiązują też rowerzystów (stop przed rogatką)
+        const curOnRail = Math.abs(cur.x - RAIL_X) < RAIL_STOP + 18;
+        const nxtOnRail = Math.abs(nxt.x - RAIL_X) < RAIL_STOP + 18;
+        if (
+          (this.railThreat() || this.barriersDown || this.barrierAnim > 0.05) &&
+          !curOnRail &&
+          nxtOnRail
+        ) {
+          return;
+        }
+        const bikeAhead = this.bikes.some((o) => {
+          if (o.id === b.id || o.spawnHold > 0 || o.progress >= 1) return false;
+          const os = o.path.sample(o.progress);
+          const d = Math.hypot(os.x - nxt.x, os.y - nxt.y);
+          return d < 26 && d < Math.hypot(os.x - cur.x, os.y - cur.y);
+        });
+        if (bikeAhead) return;
+
+        if (nextArm) {
+          const carInWay = this.vehicles.some((v) => {
+            if (
+              v.spawnHold > 0 ||
+              v.progress <= v.stopProgress + 0.005 ||
+              v.progress >= 0.94
+            )
+              return false;
+            const s = v.path.sample(Math.min(1, v.progress));
+            return Math.hypot(nxt.x - s.x, nxt.y - s.y) < 34;
+          });
+          const tramInWay = this.tramAabbs("full").some((t) => {
+            const pad = 18;
+            return (
+              nxt.x >= t.box.x - pad &&
+              nxt.x <= t.box.x + t.box.w + pad &&
+              nxt.y >= t.box.y - pad &&
+              nxt.y <= t.box.y + t.box.h + pad
+            );
+          });
+          if (carInWay || tramInWay) return;
+        }
+        b.progress = nextProg;
+        b.crossingArm = nextArm;
+        poseTram(b.node, nxt.x, nxt.y, nxt.angle);
+      });
+    }
+
     const tramBoxes = this.tramAabbs("traffic");
     const tramBlocking = tramBoxes.length > 0;
 
@@ -993,8 +1187,33 @@ export class SimRuntime {
     for (const v of order) {
       if (v.spawnHold > 0) {
         v.spawnHold -= dt * this.speed;
-        proposed.set(v.id, v.progress);
-        continue;
+        if (v.spawnHold <= 0 && v.progress === 0) {
+          const sp = v.path.sample(0);
+          const blockedAtSpawn = this.vehicles.some((o) => {
+            if (o.id === v.id || o.spawnHold > 0) return false;
+            const op = proposed.get(o.id) ?? o.progress;
+            if (op >= 0.96) return false;
+            const os = o.path.sample(Math.min(1, op));
+            return Math.hypot(sp.x - os.x, sp.y - os.y) < 52;
+          });
+          if (blockedAtSpawn) v.spawnHold = 0.2;
+        }
+        if (v.spawnHold > 0) {
+          proposed.set(v.id, v.progress);
+          continue;
+        }
+      }
+      if (v.isBus && v.busStopProgress != null && !v.busDwelled) {
+        const bsProg = v.busStopProgress;
+        if (v.progress >= bsProg - 0.002) {
+          v.busDwellLeft = (v.busDwellLeft ?? 0) - dt * this.speed;
+          if (v.busDwellLeft <= 0) {
+            v.busDwelled = true;
+          } else {
+            proposed.set(v.id, bsProg);
+            continue;
+          }
+        }
       }
       const sig = resolveSignal(this.dfa, this.stateIndex, v.role);
       const canDrive = isSignalGreen(sig);
@@ -1008,22 +1227,22 @@ export class SimRuntime {
       const carBox = aabbFromCenter(
         lookPose.x,
         lookPose.y,
-        12,
-        22,
+        v.isBus ? 13 : 12,
+        v.isBus ? 26 : 22,
         lookPose.angle - Math.PI / 2,
       );
       const nowBox = aabbFromCenter(
         nowPose.x,
         nowPose.y,
-        10,
-        18,
+        v.isBus ? 11 : 10,
+        v.isBus ? 22 : 18,
         nowPose.angle - Math.PI / 2,
       );
       const lookBox = aabbFromCenter(
         lookPose.x,
         lookPose.y,
-        11,
-        20,
+        v.isBus ? 12 : 11,
+        v.isBus ? 24 : 20,
         lookPose.angle - Math.PI / 2,
       );
       const fx = Math.cos(nowPose.angle);
@@ -1080,8 +1299,15 @@ export class SimRuntime {
             aabbOverlap(lookBox, b.box) ||
             aabbOverlap(carBox, b.box),
         );
+      const aheadPose = v.path.sample(Math.min(1, v.progress + step * 10));
       const wouldHitPed = this.pedAabbs().some(
-        (pb) => aabbOverlap(nowBox, pb.box) || aabbOverlap(lookBox, pb.box),
+        (pb) =>
+          aabbOverlap(nowBox, pb.box) ||
+          aabbOverlap(lookBox, pb.box) ||
+          Math.hypot(
+            aheadPose.x - (pb.box.x + pb.box.w / 2),
+            aheadPose.y - (pb.box.y + pb.box.h / 2),
+          ) < 26,
       );
       // Korytarz torowy: zatrzymaj auto PRZED wejściem na torowisko na pierścieniu, jeśli nadjeżdża tramwaj.
       // Jeśli auto już jest na torowisku (inWeTrackNow / inNsTrackNow) — ewakuuj (tramwaj poczeka w carBlockingTram).
@@ -1130,19 +1356,19 @@ export class SimRuntime {
       const followGap = onRing ? 40 : 42;
       let followScale = 1;
       const wouldHitCar = this.vehicles.some((o) => {
-        if (o.id === v.id) return false;
-        if (
-          (proposed.get(o.id) ?? o.progress) === 0 &&
-          o.spawnHold > 0 &&
-          v.progress === 0
-        ) {
-          return false;
-        }
+        if (o.id === v.id || o.spawnHold > 0) return false;
         const oProg = proposed.get(o.id) ?? o.progress;
         const os = o.path.sample(Math.min(1, oProg));
         const dist = Math.hypot(nowPose.x - os.x, nowPose.y - os.y);
-        if (dist > followGap + 12) return false;
-        const oBox = aabbFromCenter(os.x, os.y, 10, 18, os.angle - Math.PI / 2);
+        const effGap = v.isBus || o.isBus ? Math.max(followGap, 54) : followGap;
+        if (dist > effGap + 12) return false;
+        const oBox = aabbFromCenter(
+          os.x,
+          os.y,
+          o.isBus ? 11 : 10,
+          o.isBus ? 22 : 18,
+          os.angle - Math.PI / 2,
+        );
         const fx = Math.cos(nowPose.angle);
         const fy = Math.sin(nowPose.angle);
         const ahead = (os.x - nowPose.x) * fx + (os.y - nowPose.y) * fy;
@@ -1170,7 +1396,12 @@ export class SimRuntime {
           shouldYieldToO
         )
           return true;
-        if (o.entry === v.entry && ahead > 8 && dist < followGap && side < 14)
+        if (
+          o.entry === v.entry &&
+          ahead > 8 &&
+          dist < (v.isBus || o.isBus ? Math.max(followGap, 54) : followGap) &&
+          side < 14
+        )
           return shouldYieldToO;
         // Merge / zmiana pasa na pierścieniu (zarówno różne wloty, jak i spirala tego samego wlotu)
         if (onRing && ahead > 0 && side < 22 && dist < followGap + 8) {
@@ -1204,7 +1435,21 @@ export class SimRuntime {
         }
         return false;
       });
-      const pedBlock = this.pedBlocksVehicle(v);
+      const pedBlock = this.pedBlocksVehicle(v) || this.bikeBlocksVehicle(v);
+      const busMergeBlock =
+        v.isBus &&
+        v.busDwelled &&
+        v.busMergeX != null &&
+        nowPose.x >= v.busMergeX[0] + 12 &&
+        nowPose.x <= v.busMergeX[1] &&
+        nowPose.y < L.cy - 76 &&
+        this.vehicles.some((o) => {
+          if (o.id === v.id || o.entry !== v.entry) return false;
+          const op = proposed.get(o.id) ?? o.progress;
+          if (op >= 0.96) return false;
+          const os = o.path.sample(Math.min(1, op));
+          return os.x <= nowPose.x + 18 && os.x >= nowPose.x - 42;
+        });
       const hardBlock =
         wouldHitTram ||
         wouldHitTrain ||
@@ -1215,6 +1460,7 @@ export class SimRuntime {
         railYellowBox ||
         leftTurnYieldBlock ||
         pedBlock ||
+        busMergeBlock ||
         wouldHitCar;
 
       if (!hardBlock) {
@@ -1246,6 +1492,10 @@ export class SimRuntime {
             next = 0;
             v.waitTimer = 0;
             v.spawnHold = 0.8; // krótka przerwa przed kolejnym okrążeniem
+            if (v.isBus) {
+              v.busDwelled = false;
+              v.busDwellLeft = v.busDwellSec ?? 1.8;
+            }
           } else {
             next = 1;
           }
@@ -1447,8 +1697,8 @@ export class SimRuntime {
     // Jeśli pojazd już wjechał na przejazd — ewakuuj, nie zatrzymuj go na torach!
     if (now.x > westStop - 12 && now.x < eastStop + 12) return false;
 
-    // →W (zjazd na zachód): pojazd jest przed wschodnią linią stop i planuje wjechać
-    if (fx < -0.2 && now.x >= eastStop - 5 && now.x <= eastStop + 75) {
+    // →W (zjazd na zachód): zatrzymaj tuż przed wschodnią linią stop PKP (nie 75px przed nią)
+    if (fx < -0.2 && now.x >= eastStop + 12 && now.x <= eastStop + 32) {
       const exitBlocked = this.vehicles.some((o) => {
         if (o.id === v.id) return false;
         const os = o.path.sample(Math.min(1, o.progress));
@@ -1463,8 +1713,8 @@ export class SimRuntime {
       if (exitBlocked) return true;
     }
 
-    // →E (wjazd od zachodu): pojazd jest przed zachodnią linią stop i planuje wjechać
-    if (fx > 0.2 && now.x <= westStop + 5 && now.x >= westStop - 75) {
+    // →E (wjazd od zachodu): zatrzymaj tuż przed zachodnią linią stop PKP
+    if (fx > 0.2 && now.x <= westStop - 12 && now.x >= westStop - 32) {
       const exitBlocked = this.vehicles.some((o) => {
         if (o.id === v.id) return false;
         const os = o.path.sample(Math.min(1, o.progress));
@@ -1585,12 +1835,45 @@ export class SimRuntime {
   }
 
   private pedBlocksVehicle(v: VehicleActor): boolean {
-    // Piesi blokują tylko przed stopem / na zjeździe — nie auto już na pierścieniu
+    // Piesi blokują przed stopem / na zjeździe (na klasycznym skrzyżowaniu zebra jest tuż za tarczą ~0.50)
     const beforeStop = v.progress <= v.stopProgress + 0.02;
-    const nearExit = v.progress >= 0.72;
+    const exitStart = this.layout.kind === "crossroads" ? 0.48 : 0.68;
+    const nearExit = v.progress >= exitStart && v.progress <= 0.85;
     if (beforeStop && this.pedOnArmZebra(v.entry)) return true;
     if (nearExit && this.pedOnArmZebra(v.exit)) return true;
     return false;
+  }
+
+  private bikeBlocksVehicle(v: VehicleActor): boolean {
+    if (this.bikes.length === 0) return false;
+    const beforeStop = v.progress <= v.stopProgress + 0.02;
+    const nearExit = v.progress >= 0.7;
+    if (beforeStop && this.bikes.some((b) => b.crossingArm === v.entry))
+      return true;
+    if (nearExit && this.bikes.some((b) => b.crossingArm === v.exit))
+      return true;
+    return false;
+  }
+
+  private bikeAabbs(): {
+    id: string;
+    box: ReturnType<typeof aabbFromCenter>;
+    x: number;
+    y: number;
+    angle: number;
+  }[] {
+    return this.bikes
+      .filter((b) => b.spawnHold <= 0 && b.progress < 1)
+      .map((b) => {
+        const s = b.path.sample(b.progress);
+        return {
+          id: b.id,
+          x: s.x,
+          y: s.y,
+          angle: s.angle,
+          box: aabbFromCenter(s.x, s.y, 12, 7, s.angle),
+        };
+      });
   }
 
   private checkCollisions() {
@@ -1603,17 +1886,25 @@ export class SimRuntime {
       y: number;
       angle: number;
     };
-    const cars: Hit[] = this.vehicles.map((v) => {
-      const s = v.path.sample(Math.min(1, v.progress));
-      return {
-        id: v.id,
-        entry: v.entry,
-        x: s.x,
-        y: s.y,
-        angle: s.angle,
-        box: aabbFromCenter(s.x, s.y, 10, 18, s.angle - Math.PI / 2),
-      };
-    });
+    const cars: Hit[] = this.vehicles
+      .filter((v) => v.spawnHold <= 0)
+      .map((v) => {
+        const s = v.path.sample(Math.min(1, v.progress));
+        return {
+          id: v.id,
+          entry: v.entry,
+          x: s.x,
+          y: s.y,
+          angle: s.angle,
+          box: aabbFromCenter(
+            s.x,
+            s.y,
+            v.isBus ? 11 : 10,
+            v.isBus ? 22 : 18,
+            s.angle - Math.PI / 2,
+          ),
+        };
+      });
     const tramsTraffic: Hit[] = this.tramAabbs("traffic").map((t) => ({
       id: t.id,
       box: t.box,
@@ -1728,6 +2019,16 @@ export class SimRuntime {
         });
       }
     }
+    const bikes = this.bikeAabbs();
+    for (let i = 0; i < bikes.length; i++) {
+      const bk = bikes[i];
+      for (const c of cars) reportPair(c, bk);
+      for (const t of tramsFull) reportPair(t, bk);
+      if (train)
+        reportPair(bk, { ...train, x: RAIL_X, y: this.trainY(), angle: 0 });
+      for (const ped of peds) reportPair(bk, ped);
+      for (let j = i + 1; j < bikes.length; j++) reportPair(bk, bikes[j]);
+    }
 
     const nextStreak = new Map<string, number>();
     for (const key of rawHits) {
@@ -1780,6 +2081,19 @@ export class SimRuntime {
         }),
       );
     });
+    if (L.bikeRingR) {
+      dbg.add(
+        new Konva.Circle({
+          x: L.cx,
+          y: L.cy,
+          radius: L.bikeRingR,
+          stroke: "rgba(251,146,60,0.5)",
+          strokeWidth: 1,
+          dash: [6, 6],
+          listening: false,
+        }),
+      );
+    }
     // Active signal highlight
     L.signals.forEach((spec) => {
       const state = resolveSignal(this.dfa, this.stateIndex, spec.role);
@@ -1856,9 +2170,30 @@ export class SimRuntime {
         }),
       );
     });
+    this.bikeAabbs().forEach((bk) => {
+      dbg.add(
+        new Konva.Rect({
+          x: bk.box.x,
+          y: bk.box.y,
+          width: bk.box.w,
+          height: bk.box.h,
+          stroke: this.collisionMsgs.some((m) => m.includes(bk.id))
+            ? "#ef4444"
+            : "#a3e635",
+          strokeWidth: 1.5,
+          listening: false,
+        }),
+      );
+    });
     this.vehicles.forEach((v) => {
       const s = v.path.sample(Math.min(1, v.progress));
-      const box = aabbFromCenter(s.x, s.y, 16, 30, s.angle - Math.PI / 2);
+      const box = aabbFromCenter(
+        s.x,
+        s.y,
+        v.isBus ? 18 : 16,
+        v.isBus ? 40 : 30,
+        s.angle - Math.PI / 2,
+      );
       dbg.add(
         new Konva.Rect({
           x: box.x,
