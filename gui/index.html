@@ -73,74 +73,80 @@
               </svg>
               <span id="currentFileName">rondo_autorskie.traffic</span>
             </div>
-            <span id="editorStats" class="card-meta">107 linii</span>
+            <div class="editor-header-right">
+              <span id="cursorPos" class="card-meta">Ln 1, Col 1</span>
+              <button type="button" id="saveTrafficBtn" class="btn btn-secondary btn-xs" title="Zapisz w sesji i skompiluj (Ctrl+S)">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
+                  <polyline points="17 21 17 13 7 13 7 21"></polyline>
+                  <polyline points="7 3 7 8 15 8"></polyline>
+                </svg>
+                <span>Zapisz</span>
+              </button>
+              <button type="button" id="toggleEditorExpandBtn" class="btn-ghost-icon inspector-expand-btn" title="Rozwiń / zwiń edytor .traffic">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="15 3 21 3 21 9"></polyline>
+                  <polyline points="9 21 3 21 3 15"></polyline>
+                  <line x1="21" y1="3" x2="14" y2="10"></line>
+                  <line x1="3" y1="21" x2="10" y2="14"></line>
+                </svg>
+                <span>Rozwiń</span>
+              </button>
+            </div>
           </div>
 
-          <!-- Edytor z numeracją linii -->
+          <!-- Edytor z numeracją linii i podświetlaniem składni -->
           <div class="code-editor-container">
             <div id="lineNumbers" class="line-numbers" aria-hidden="true"></div>
-            <textarea id="codeEditor" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" placeholder="// Wpisz kod w języku .traffic..."></textarea>
+            <div class="editor-overlay-wrap">
+              <pre id="codeHighlight" class="code-highlight" aria-hidden="true"></pre>
+              <textarea id="codeEditor" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" placeholder="// Wpisz kod w języku .traffic..."></textarea>
+            </div>
           </div>
 
-          <div class="editor-statusbar">
-            <span id="cursorPos">Ln 1, Col 1</span>
-            <span class="sep">•</span>
-            <span>Tab: 4 spacje</span>
-            <span class="sep">•</span>
-            <span>Kompilacja: F5 / Ctrl+Enter</span>
-          </div>
         </div>
 
+        <div id="verticalSplitter" class="splitter-vertical" title="Przeciągnij, aby zmienić wysokość edytora i inspektora" role="separator" aria-orientation="horizontal"></div>
+
         <!-- Dolny panel inspekcji -->
-        <div class="card card-inspector">
+        <div id="inspectorCard" class="card card-inspector">
           <div class="inspector-tabbar">
-            <button class="itab-btn active" data-tab="pipelineTab">
+            <div class="inspector-tabs-left">
+              <button class="itab-btn active" data-tab="pipelineTab">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+                </svg>
+                <span>Pipeline (5 etapów)</span>
+              </button>
+              <button class="itab-btn" data-tab="targetCodeTab">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                  <polyline points="14 2 14 8 20 8"></polyline>
+                </svg>
+                <span>Sterownik Python</span>
+              </button>
+              <button class="itab-btn" data-tab="dfaTab">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <circle cx="12" cy="12" r="10"></circle>
+                  <line x1="12" y1="8" x2="12" y2="12"></line>
+                  <line x1="12" y1="16" x2="12.01" y2="16"></line>
+                </svg>
+                <span>Automat Moore'a (IR)</span>
+              </button>
+            </div>
+            <button id="toggleInspectorExpandBtn" class="btn-ghost-icon inspector-expand-btn" title="Rozwiń / zwiń panel inspekcji">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+                <polyline points="15 3 21 3 21 9"></polyline>
+                <polyline points="9 21 3 21 3 15"></polyline>
+                <line x1="21" y1="3" x2="14" y2="10"></line>
+                <line x1="3" y1="21" x2="10" y2="14"></line>
               </svg>
-              <span>Pipeline (5 etapów)</span>
-            </button>
-            <button class="itab-btn" data-tab="targetCodeTab">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-                <polyline points="14 2 14 8 20 8"></polyline>
-              </svg>
-              <span>Sterownik Python</span>
-            </button>
-            <button class="itab-btn" data-tab="dfaTab">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <circle cx="12" cy="12" r="10"></circle>
-                <line x1="12" y1="8" x2="12" y2="12"></line>
-                <line x1="12" y1="16" x2="12.01" y2="16"></line>
-              </svg>
-              <span>Automat Moore'a (IR)</span>
+              <span>Rozwiń</span>
             </button>
           </div>
 
           <!-- Zawartość 1: Pipeline kompilatora -->
           <div class="itab-content active" id="pipelineTab">
-            <div id="pipelineOverview" class="pipeline-stages-bar">
-              <div class="stage-step" data-step="1">
-                <span class="step-num">1</span>
-                <span class="step-title">Lexer</span>
-              </div>
-              <div class="stage-step" data-step="2">
-                <span class="step-num">2</span>
-                <span class="step-title">Parser</span>
-              </div>
-              <div class="stage-step" data-step="3">
-                <span class="step-num">3</span>
-                <span class="step-title">AST</span>
-              </div>
-              <div class="stage-step" data-step="4">
-                <span class="step-num">4</span>
-                <span class="step-title">Walidacja</span>
-              </div>
-              <div class="stage-step" data-step="5">
-                <span class="step-num">5</span>
-                <span class="step-title">Generacja</span>
-              </div>
-            </div>
             <div id="compilerLogsContainer" class="terminal-view">
               <div class="console-line info">[*] Gotowy do weryfikacji. Wciśnij F5 lub "Kompiluj".</div>
             </div>
@@ -171,10 +177,13 @@
             <pre id="targetCodeContainer" class="code-view"><code>// Skompiluj program, aby wygenerować kod sterownika Python...</code></pre>
           </div>
 
-          <!-- Zawartość 3: Automat Moore'a IR JSON -->
+          <!-- Zawartość 3: Automat Moore'a IR (Tabela przejść + JSON) -->
           <div class="itab-content" id="dfaTab">
             <div class="output-actionbar">
-              <span class="output-desc">automat.json (reprezentacja IR Moore'a)</span>
+              <div class="moore-mode-toggle" role="tablist" aria-label="Widok Automatu Moore'a">
+                <button type="button" class="moore-mode-btn active" data-moore-mode="table">Tabela przejść</button>
+                <button type="button" class="moore-mode-btn" data-moore-mode="json">Surowy JSON</button>
+              </div>
               <button id="copyDfaBtn" class="btn btn-secondary btn-xs" disabled>
                 <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
@@ -183,10 +192,13 @@
                 Kopiuj JSON
               </button>
             </div>
-            <pre id="dfaJsonContainer" class="code-view"><code>// Zserializowany automat skończony pojawi się tutaj po kompilacji...</code></pre>
+            <div id="mooreTableContainer" class="moore-table-view"></div>
+            <pre id="dfaJsonContainer" class="code-view hidden"><code>// Zserializowany automat skończony pojawi się tutaj po kompilacji...</code></pre>
           </div>
         </div>
       </section>
+
+      <div id="horizontalSplitter" class="splitter-horizontal" title="Przeciągnij, aby zmienić szerokość paneli" role="separator" aria-orientation="vertical"></div>
 
       <!-- PRAWA KOLUMNA: Studio Symulatora 2D -->
       <section class="pane pane-sim">

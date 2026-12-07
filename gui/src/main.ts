@@ -5,14 +5,44 @@ import { AUTORSKIE } from "./sim/layouts/autorskieRondo";
 import { DWUFAZOWE } from "./sim/layouts/skrzyzowanieDwufazowe";
 import { compileCode, fetchExamples } from "./api/compileClient";
 import type { DfaModel } from "./sim/signals";
+import {
+  highlightJson,
+  highlightPython,
+  highlightTraffic,
+} from "./ui/highlight";
+import { renderMooreTable, updateActiveMooreRow } from "./ui/mooreView";
 
 const DEFAULT_EXAMPLE = "rondo_autorskie.traffic";
 
 // Elementy DOM
 const codeEditor = document.getElementById("codeEditor") as HTMLTextAreaElement;
+const codeHighlight = document.getElementById(
+  "codeHighlight",
+) as HTMLPreElement;
 const lineNumbers = document.getElementById("lineNumbers") as HTMLDivElement;
-const editorStats = document.getElementById("editorStats") as HTMLSpanElement;
 const cursorPos = document.getElementById("cursorPos") as HTMLSpanElement;
+const saveTrafficBtn = document.getElementById(
+  "saveTrafficBtn",
+) as HTMLButtonElement | null;
+const toggleEditorExpandBtn = document.getElementById(
+  "toggleEditorExpandBtn",
+) as HTMLButtonElement | null;
+const mooreTableContainer = document.getElementById(
+  "mooreTableContainer",
+) as HTMLDivElement;
+const toggleInspectorExpandBtn = document.getElementById(
+  "toggleInspectorExpandBtn",
+) as HTMLButtonElement | null;
+const paneEditor = document.querySelector(".pane-editor") as HTMLElement;
+const workspaceBody = document.querySelector(".workspace-body") as HTMLElement;
+const horizontalSplitter = document.getElementById(
+  "horizontalSplitter",
+) as HTMLDivElement | null;
+const verticalSplitter = document.getElementById(
+  "verticalSplitter",
+) as HTMLDivElement | null;
+let currentErrorLine: number | null = null;
+let rawDfaJsonText = "";
 
 const compileBtn = document.getElementById("compileBtn") as HTMLButtonElement;
 const compilerStatusBadge = document.getElementById("compilerStatusBadge")!;
@@ -76,17 +106,131 @@ document.querySelectorAll(".itab-btn").forEach((btn) => {
   });
 });
 
-// Numeracja linii i statystyki edytora
+// Numeracja linii, podświetlanie składni i statystyki edytora
 function updateEditorMetrics() {
   const text = codeEditor.value;
   const lineCount = text.split("\n").length;
 
   let numsHtml = "";
   for (let i = 1; i <= lineCount; i++) {
-    numsHtml += `<div class="line-num">${i}</div>`;
+    const errCls = currentErrorLine === i ? " line-num-error" : "";
+    numsHtml += `<div class="line-num${errCls}">${i}</div>`;
   }
   lineNumbers.innerHTML = numsHtml;
-  editorStats.textContent = `${lineCount} ${lineCount === 1 ? "linia" : lineCount < 5 ? "linie" : "linii"}`;
+  codeHighlight.innerHTML = highlightTraffic(text, currentErrorLine);
+}
+
+function saveCurrentTraffic() {
+  const filename =
+    (currentFileName.textContent || "").trim() || DEFAULT_EXAMPLE;
+  sessionExamples[filename] = codeEditor.value;
+  if (saveTrafficBtn) {
+    const orig = saveTrafficBtn.innerHTML;
+    saveTrafficBtn.innerHTML = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg><span>Zapisano</span>`;
+    saveTrafficBtn.classList.add("btn-copied");
+    setTimeout(() => {
+      saveTrafficBtn.innerHTML = orig;
+      saveTrafficBtn.classList.remove("btn-copied");
+    }, 1400);
+  }
+  void doCompile();
+}
+
+if (saveTrafficBtn) {
+  saveTrafficBtn.addEventListener("click", () => saveCurrentTraffic());
+}
+
+window.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+    e.preventDefault();
+    saveCurrentTraffic();
+  }
+});
+
+if (toggleEditorExpandBtn && workspaceBody) {
+  toggleEditorExpandBtn.addEventListener("click", () => {
+    workspaceBody.classList.remove("inspector-fullscreen");
+    const insSpan = toggleInspectorExpandBtn?.querySelector("span");
+    if (insSpan) insSpan.textContent = "Rozwiń";
+    const expanded = workspaceBody.classList.toggle("editor-fullscreen");
+    const span = toggleEditorExpandBtn.querySelector("span");
+    if (span) span.textContent = expanded ? "Zwiń" : "Rozwiń";
+  });
+}
+
+if (toggleInspectorExpandBtn && workspaceBody) {
+  toggleInspectorExpandBtn.addEventListener("click", () => {
+    workspaceBody.classList.remove("editor-fullscreen");
+    const edSpan = toggleEditorExpandBtn?.querySelector("span");
+    if (edSpan) edSpan.textContent = "Rozwiń";
+    const expanded = workspaceBody.classList.toggle("inspector-fullscreen");
+    const span = toggleInspectorExpandBtn.querySelector("span");
+    if (span) span.textContent = expanded ? "Zwiń" : "Rozwiń";
+  });
+}
+
+document
+  .querySelectorAll<HTMLButtonElement>(".moore-mode-btn")
+  .forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const mode = btn.dataset.mooreMode;
+      document
+        .querySelectorAll(".moore-mode-btn")
+        .forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      if (mode === "json") {
+        mooreTableContainer.classList.add("hidden");
+        dfaJsonContainer.classList.remove("hidden");
+      } else {
+        mooreTableContainer.classList.remove("hidden");
+        dfaJsonContainer.classList.add("hidden");
+      }
+    });
+  });
+
+// Przeciągalne splittery
+if (horizontalSplitter && workspaceBody) {
+  horizontalSplitter.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    horizontalSplitter.classList.add("dragging");
+    const onMove = (ev: PointerEvent) => {
+      const rect = workspaceBody.getBoundingClientRect();
+      const px = Math.max(
+        320,
+        Math.min(rect.width - 360, ev.clientX - rect.left),
+      );
+      workspaceBody.style.setProperty("--editor-pane-width", `${px}px`);
+    };
+    const onUp = () => {
+      horizontalSplitter.classList.remove("dragging");
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  });
+}
+
+if (verticalSplitter && paneEditor) {
+  verticalSplitter.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    verticalSplitter.classList.add("dragging");
+    const onMove = (ev: PointerEvent) => {
+      const rect = paneEditor.getBoundingClientRect();
+      const h = Math.max(
+        150,
+        Math.min(rect.height - 140, rect.bottom - ev.clientY),
+      );
+      paneEditor.style.setProperty("--inspector-height", `${h}px`);
+    };
+    const onUp = () => {
+      verticalSplitter.classList.remove("dragging");
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  });
 }
 
 function updateCursorPosition() {
@@ -98,6 +242,7 @@ function updateCursorPosition() {
 }
 
 codeEditor.addEventListener("input", () => {
+  currentErrorLine = null;
   updateEditorMetrics();
   updateCursorPosition();
 });
@@ -105,6 +250,8 @@ codeEditor.addEventListener("keyup", updateCursorPosition);
 codeEditor.addEventListener("click", updateCursorPosition);
 codeEditor.addEventListener("scroll", () => {
   lineNumbers.scrollTop = codeEditor.scrollTop;
+  codeHighlight.scrollTop = codeEditor.scrollTop;
+  codeHighlight.scrollLeft = codeEditor.scrollLeft;
 });
 
 // Wcięcie klawiszem Tab (4 spacje)
@@ -159,6 +306,7 @@ sim.setOnPausedByCollision(() => {
 });
 
 let examples: Record<string, string> = {};
+const sessionExamples: Record<string, string> = {};
 let generatedTargetCode = "";
 let currentDfa: DfaModel | null = null;
 
@@ -199,8 +347,9 @@ async function loadExamples() {
 if (exampleSelect) {
   exampleSelect.addEventListener("change", () => {
     const chosen = exampleSelect.value;
-    if (examples[chosen]) {
-      codeEditor.value = examples[chosen];
+    const src = sessionExamples[chosen] ?? examples[chosen];
+    if (src != null) {
+      codeEditor.value = src;
       currentFileName.textContent = chosen;
       updateEditorMetrics();
       updateCursorPosition();
@@ -212,6 +361,7 @@ if (exampleSelect) {
 if (resetCodeBtn) {
   resetCodeBtn.addEventListener("click", () => {
     const chosen = exampleSelect?.value || DEFAULT_EXAMPLE;
+    delete sessionExamples[chosen];
     if (examples[chosen]) {
       codeEditor.value = examples[chosen];
       currentFileName.textContent = chosen;
@@ -225,45 +375,6 @@ if (resetCodeBtn) {
 function setBadge(kind: "ready" | "valid" | "error", text: string) {
   compilerStatusBadge.className = `status-pill ${kind}`;
   compilerStatusBadge.querySelector(".status-text")!.textContent = text;
-}
-
-function updatePipelineStepCards(logs: string[] | undefined, valid: boolean) {
-  const steps = document.querySelectorAll(".stage-step");
-  steps.forEach((s) => (s.className = "stage-step"));
-
-  if (!logs) return;
-
-  const has1 = logs.some((l) => l.includes("[1/5]"));
-  const has2 = logs.some((l) => l.includes("[2/5]"));
-  const has3 = logs.some((l) => l.includes("[3/5]"));
-  const has4 = logs.some((l) => l.includes("[4/5]"));
-  const has5 = logs.some((l) => l.includes("[5/5]"));
-
-  const setClass = (stepNum: number, cls: "success" | "error") => {
-    const el = document.querySelector(`.stage-step[data-step="${stepNum}"]`);
-    if (el) el.className = `stage-step ${cls}`;
-  };
-
-  if (valid) {
-    if (has1) setClass(1, "success");
-    if (has2) setClass(2, "success");
-    if (has3) setClass(3, "success");
-    if (has4) setClass(4, "success");
-    if (has5) setClass(5, "success");
-  } else {
-    if (has1) setClass(1, "success");
-    if (has2) setClass(2, "success");
-    if (has3) setClass(3, "success");
-    if (has4) {
-      setClass(4, "error");
-    } else if (has3) {
-      setClass(3, "error");
-    } else if (has2) {
-      setClass(2, "error");
-    } else if (has1) {
-      setClass(1, "error");
-    }
-  }
 }
 
 function renderLogs(
@@ -311,8 +422,6 @@ function renderLogs(
     div.textContent = `[-] VALID: NO — ${errType || "Błąd"}: ${errMsg || "Program odrzucony przez walidator"}`;
     compilerLogsContainer.appendChild(div);
   }
-
-  updatePipelineStepCards(logs, valid);
 }
 
 async function doCompile() {
@@ -328,12 +437,16 @@ async function doCompile() {
       result.error_message,
     );
     if (result.valid && result.dfa) {
+      currentErrorLine = null;
+      updateEditorMetrics();
       setBadge("valid", "VALID: YES");
       collisionAlertBanner.classList.add("hidden");
       generatedTargetCode = result.target_code || "";
       currentDfa = result.dfa;
-      targetCodeContainer.textContent = generatedTargetCode;
-      dfaJsonContainer.textContent = JSON.stringify(result.dfa, null, 2);
+      targetCodeContainer.innerHTML = highlightPython(generatedTargetCode);
+      rawDfaJsonText = JSON.stringify(result.dfa, null, 2);
+      dfaJsonContainer.innerHTML = highlightJson(rawDfaJsonText);
+      renderMooreTable(mooreTableContainer, result.dfa, 0);
 
       downloadCodeBtn.disabled = false;
       if (copyCodeBtn) copyCodeBtn.disabled = false;
@@ -358,11 +471,17 @@ async function doCompile() {
       sim.setDebug(false);
       updateDebugBtnState(false);
     } else {
+      const m = (result.error_message || "").match(/linia\s+(\d+)/i);
+      currentErrorLine = m ? Number(m[1]) : null;
+      updateEditorMetrics();
       setBadge("error", "VALID: NO");
       collisionAlertBanner.classList.remove("hidden");
       collisionAlertText.textContent = `${result.error_type || "Błąd"}: ${result.error_message || "Program odrzucony przez walidator"}`;
       if (result.dfa) {
         currentDfa = result.dfa;
+        renderMooreTable(mooreTableContainer, result.dfa, 0);
+        rawDfaJsonText = JSON.stringify(result.dfa, null, 2);
+        dfaJsonContainer.innerHTML = highlightJson(rawDfaJsonText);
         sim.setDfa(result.dfa);
         playPauseBtn.disabled = false;
         stepBtn.disabled = false;
@@ -476,10 +595,9 @@ if (copyCodeBtn) {
 
 if (copyDfaBtn) {
   copyDfaBtn.addEventListener("click", () => {
-    const text = dfaJsonContainer.textContent || "";
-    if (!text || text.startsWith("//")) return;
+    if (!rawDfaJsonText) return;
     const orig = copyDfaBtn.innerHTML;
-    void navigator.clipboard.writeText(text).then(() => {
+    void navigator.clipboard.writeText(rawDfaJsonText).then(() => {
       showCopiedNotification(copyDfaBtn, orig);
     });
   });
@@ -492,6 +610,10 @@ function paintHud() {
   stateTimeDisplay.textContent = `${hud.timeLeft}s`;
   cycleCountDisplay.textContent = hud.cycles;
   stateProgressBar.style.transform = `scaleX(${Math.max(0, Math.min(1, hud.progress))})`;
+  const stepMatch = hud.stepLabel.match(/^(\d+)/);
+  if (stepMatch) {
+    updateActiveMooreRow(mooreTableContainer, Number(stepMatch[1]) - 1);
+  }
 
   signalsGrid.innerHTML = "";
   hud.chips.forEach((c) => {
