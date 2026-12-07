@@ -817,6 +817,7 @@ export class SimRuntime {
         axis === "we" ? this.tramMapX(t) : L.cx + (dir > 0 ? 9.5 : -9.5);
       const ty =
         axis === "we" ? L.cy + (dir > 0 ? 9.5 : -9.5) : this.tramMapY(t);
+      const trackHalf = L.kind === "crossroads" ? 26 : 21.5;
       return this.vehicles.some((v) => {
         if (v.progress <= v.stopProgress - 0.01 || v.progress >= 0.9)
           return false;
@@ -824,10 +825,10 @@ export class SimRuntime {
         if (Math.hypot(s.x - L.cx, s.y - L.cy) > L.ringOuter + 28) return false;
         if (axis === "we") {
           const ahead = (s.x - tx) * dir;
-          return Math.abs(s.y - L.cy) < 21.5 && ahead > 32 && ahead < 84;
+          return Math.abs(s.y - L.cy) < trackHalf && ahead > 18 && ahead < 88;
         } else {
           const ahead = (s.y - ty) * dir;
-          return Math.abs(s.x - L.cx) < 21.5 && ahead > 32 && ahead < 84;
+          return Math.abs(s.x - L.cx) < trackHalf && ahead > 18 && ahead < 88;
         }
       });
     };
@@ -960,7 +961,16 @@ export class SimRuntime {
           Math.hypot(nx - s.x, ny - s.y) < Math.hypot(p.x - s.x, p.y - s.y)
         );
       });
-      if (!carInWay) {
+      const tramInWay = this.tramAabbs("full").some((t) => {
+        const pad = 16;
+        return (
+          nx >= t.box.x - pad &&
+          nx <= t.box.x + t.box.w + pad &&
+          ny >= t.box.y - pad &&
+          ny <= t.box.y + t.box.h + pad
+        );
+      });
+      if (!carInWay && !tramInWay) {
         if (dist <= step) {
           p.x = p.endX;
           p.y = p.endY;
@@ -1092,9 +1102,10 @@ export class SimRuntime {
         ) {
           const p = v.path.sample(t);
           if (Math.hypot(p.x - L.cx, p.y - L.cy) > L.ringOuter + 8) continue;
-          if (!inWeTrackNow && Math.abs(p.y - L.cy) < 21.5) {
-            const ewNear = ewActive && p.x - ewX > -42 && p.x - ewX < 105;
-            const weNear = weActive && weX - p.x > -42 && weX - p.x < 105;
+          const trackHalf = L.kind === "crossroads" ? 26 : 21.5;
+          if (!inWeTrackNow && Math.abs(p.y - L.cy) < trackHalf) {
+            const ewNear = ewActive && p.x - ewX > -48 && p.x - ewX < 120;
+            const weNear = weActive && weX - p.x > -48 && weX - p.x < 120;
             if (ewNear || weNear) {
               tramCorridor = true;
               break;
@@ -1112,6 +1123,7 @@ export class SimRuntime {
       }
       const railBlock = this.railBlocksVehicle(v);
       const railYellowBox = this.railCrossingBlockedAhead(v);
+      const leftTurnYieldBlock = this.leftTurnMustYield(v);
       // Za linią stop → już na wlocie/pierścieniu: czerwone wlotu nie obowiązuje
       const pastStop = v.progress > stopAt + 0.02;
       const onRing = pastStop && v.progress < 0.78;
@@ -1146,7 +1158,7 @@ export class SimRuntime {
         // Sąsiedni pas tego samego wlotu (obok) — OK
         if (o.entry === v.entry && side > 16 && Math.abs(ahead) < 14)
           return false;
-        const overlapped = aabbOverlap(nowBox, oBox) && side < 15;
+        const overlapped = aabbOverlap(nowBox, oBox) && side < 20;
         if (overlapped) {
           // Ściśle antysymetryczny priorytet: tylko auto z tyłu staje, lider odjeżdża
           return shouldYieldToO;
@@ -1174,7 +1186,7 @@ export class SimRuntime {
               followScale,
               Math.max(0.15, (dist - 14) / (followGap + 8)),
             );
-            if (dist < 26) return true;
+            if (dist < 28) return true;
           }
           return false;
         }
@@ -1201,6 +1213,7 @@ export class SimRuntime {
         tramCorridor ||
         railBlock ||
         railYellowBox ||
+        leftTurnYieldBlock ||
         pedBlock ||
         wouldHitCar;
 
@@ -1371,6 +1384,50 @@ export class SimRuntime {
     // →W: stój przed wschodnią belką
     if (fx < -0.2 && now.x >= eastStop + 20 && now.x <= eastStop + 75)
       return true;
+    return false;
+  }
+
+  /**
+   * Kolizyjny lewoskręt na skrzyżowaniu dwufazowym:
+   * Pojazd skręcający w lewo wjeżdża za linię stop i ustępuje pierwszeństwa
+   * pojazdom jadącym z naprzeciwka (prosto/w prawo) oraz tramwajom W–E.
+   */
+  private leftTurnMustYield(v: VehicleActor): boolean {
+    if (this.layout.kind !== "crossroads") return false;
+    const isLeft = (en: Cardinal, ex: Cardinal) =>
+      (en === "west" && ex === "north") ||
+      (en === "north" && ex === "east") ||
+      (en === "east" && ex === "south") ||
+      (en === "south" && ex === "west");
+    if (!isLeft(v.entry, v.exit)) return false;
+    if (v.progress < 0.41 || v.progress >= 0.47) return false;
+
+    const opp: Record<Cardinal, Cardinal> = {
+      west: "east",
+      east: "west",
+      north: "south",
+      south: "north",
+    };
+    const oppEntry = opp[v.entry];
+    const oncoming = this.vehicles.some((o) => {
+      if (o.entry !== oppEntry || isLeft(o.entry, o.exit)) return false;
+      if (o.progress >= 0.62) return false;
+      const canOppDrive = isSignalGreen(
+        resolveSignal(this.dfa, this.stateIndex, o.role),
+      );
+      if (!canOppDrive && o.progress <= o.stopProgress + 0.01) return false;
+      return o.progress > o.stopProgress - 0.14;
+    });
+    if (oncoming) return true;
+
+    if ((v.entry === "west" || v.entry === "east") && this.tramEWNode) {
+      if (
+        (this.tramEW > 0.15 && this.tramEW < 0.72) ||
+        (this.tramWE > 0.28 && this.tramWE < 0.85)
+      ) {
+        return true;
+      }
+    }
     return false;
   }
 

@@ -4,8 +4,8 @@ const W = 1000;
 const H = 750;
 const CX = 500;
 const CY = 375;
-const BOX = 96;
-const HW = 82;
+const BOX = 98;
+const HW = 94;
 const STOP = 50;
 const ZEBRA = 24;
 const GAP = 32;
@@ -44,8 +44,8 @@ function buildSignals(): SignalSpec[] {
     {
       id: "sigW",
       role: "WEST",
-      x: 340,
-      y: 565,
+      x: 334,
+      y: 575,
       kind: "vehicle",
       label: "WLOT W",
     },
@@ -69,8 +69,8 @@ function buildSignals(): SignalSpec[] {
     {
       id: "pedS",
       role: "PEDESTRIAN_WE",
-      x: 395,
-      y: 512,
+      x: 390,
+      y: 525,
       kind: "pedestrian",
       label: "PIESI WE",
     },
@@ -78,7 +78,7 @@ function buildSignals(): SignalSpec[] {
     {
       id: "pedW",
       role: "PEDESTRIAN_NS",
-      x: 330,
+      x: 318,
       y: northClear(armN),
       kind: "pedestrian",
       label: "PIESI NS",
@@ -95,8 +95,8 @@ function buildSignals(): SignalSpec[] {
     {
       id: "tramWE",
       role: "TRAM_WE",
-      x: 255,
-      y: 245,
+      x: 243,
+      y: 235,
       kind: "tram",
       label: "W↔E",
     },
@@ -104,7 +104,9 @@ function buildSignals(): SignalSpec[] {
 }
 
 /**
- * Klasyczne skrzyżowanie 4-wlotowe dla programu dwufazowego z linią tramwajową WE (bez wyspy ronda, torów NS i PKP).
+ * Klasyczne skrzyżowanie 4-wlotowe dla programu dwufazowego:
+ * 3 pasy na wlocie (lewo, prosto, prosto/prawo), kolizyjny lewoskręt z ustąpieniem pierwszeństwa,
+ * linia tramwajowa WE oraz 2 niezależne fazy piesze (Piesi_WE, Piesi_NS).
  */
 export const DWUFAZOWE: RoundaboutLayout = {
   id: "dwufazowe",
@@ -126,10 +128,12 @@ export const DWUFAZOWE: RoundaboutLayout = {
       medianHalf: 16,
       signalRole: "NORTH",
       lanes: [
-        { offset: -62, kind: "in", arrow: "straightRight" },
-        { offset: -36, kind: "in", arrow: "straight" },
-        { offset: 36, kind: "out", arrow: "straight" },
-        { offset: 62, kind: "out", arrow: "straight" },
+        { offset: -76, kind: "in", arrow: "straightRight" },
+        { offset: -52, kind: "in", arrow: "straight" },
+        { offset: -28, kind: "in", arrow: "left" },
+        { offset: 28, kind: "out", arrow: "straight" },
+        { offset: 52, kind: "out", arrow: "straight" },
+        { offset: 76, kind: "out", arrow: "straight" },
       ],
     },
     {
@@ -139,10 +143,12 @@ export const DWUFAZOWE: RoundaboutLayout = {
       medianHalf: 16,
       signalRole: "SOUTH",
       lanes: [
-        { offset: 36, kind: "in", arrow: "straight" },
-        { offset: 62, kind: "in", arrow: "straightRight" },
-        { offset: -62, kind: "out", arrow: "straight" },
-        { offset: -36, kind: "out", arrow: "straight" },
+        { offset: 28, kind: "in", arrow: "left" },
+        { offset: 52, kind: "in", arrow: "straight" },
+        { offset: 76, kind: "in", arrow: "straightRight" },
+        { offset: -76, kind: "out", arrow: "straight" },
+        { offset: -52, kind: "out", arrow: "straight" },
+        { offset: -28, kind: "out", arrow: "straight" },
       ],
     },
     {
@@ -152,10 +158,12 @@ export const DWUFAZOWE: RoundaboutLayout = {
       medianHalf: 16,
       signalRole: "WEST",
       lanes: [
-        { offset: 36, kind: "in", arrow: "straight" },
-        { offset: 62, kind: "in", arrow: "straightRight" },
-        { offset: -62, kind: "out", arrow: "straight" },
-        { offset: -36, kind: "out", arrow: "straight" },
+        { offset: 28, kind: "in", arrow: "left" },
+        { offset: 52, kind: "in", arrow: "straight" },
+        { offset: 76, kind: "in", arrow: "straightRight" },
+        { offset: -76, kind: "out", arrow: "straight" },
+        { offset: -52, kind: "out", arrow: "straight" },
+        { offset: -28, kind: "out", arrow: "straight" },
       ],
     },
     {
@@ -165,10 +173,12 @@ export const DWUFAZOWE: RoundaboutLayout = {
       medianHalf: 16,
       signalRole: "EAST",
       lanes: [
-        { offset: -62, kind: "in", arrow: "straightRight" },
-        { offset: -36, kind: "in", arrow: "straight" },
-        { offset: 36, kind: "out", arrow: "straight" },
-        { offset: 62, kind: "out", arrow: "straight" },
+        { offset: -76, kind: "in", arrow: "straightRight" },
+        { offset: -52, kind: "in", arrow: "straight" },
+        { offset: -28, kind: "in", arrow: "left" },
+        { offset: 28, kind: "out", arrow: "straight" },
+        { offset: 52, kind: "out", arrow: "straight" },
+        { offset: 76, kind: "out", arrow: "straight" },
       ],
     },
   ],
@@ -187,7 +197,18 @@ export const DWUFAZOWE: RoundaboutLayout = {
   signals: buildSignals(),
   tracks: [{ kind: "we", y: CY, offsets: [-14, -5, 5, 14] }],
   vehicles: [
-    // Faza I: Oś W–E (prosto + skręt w prawo)
+    // Faza I: Oś W–E (lewo, prosto, prosto/prawo)
+    {
+      id: "wL",
+      color: "#a78bfa",
+      role: "WEST",
+      entry: "west",
+      exit: "north",
+      ringR: 0,
+      laneOffset: 28,
+      speed: 90,
+      spawnDelay: 0.7,
+    },
     {
       id: "wS",
       color: "#fb7185",
@@ -195,7 +216,7 @@ export const DWUFAZOWE: RoundaboutLayout = {
       entry: "west",
       exit: "east",
       ringR: 0,
-      laneOffset: 36,
+      laneOffset: 52,
       speed: 105,
       spawnDelay: 0,
     },
@@ -206,9 +227,20 @@ export const DWUFAZOWE: RoundaboutLayout = {
       entry: "west",
       exit: "south",
       ringR: 0,
-      laneOffset: 62,
+      laneOffset: 76,
       speed: 95,
-      spawnDelay: 0.45,
+      spawnDelay: 0.35,
+    },
+    {
+      id: "eL",
+      color: "#38bdf8",
+      role: "EAST",
+      entry: "east",
+      exit: "south",
+      ringR: 0,
+      laneOffset: 28,
+      speed: 90,
+      spawnDelay: 0.7,
     },
     {
       id: "eS",
@@ -217,7 +249,7 @@ export const DWUFAZOWE: RoundaboutLayout = {
       entry: "east",
       exit: "west",
       ringR: 0,
-      laneOffset: 36,
+      laneOffset: 52,
       speed: 105,
       spawnDelay: 0,
     },
@@ -228,11 +260,22 @@ export const DWUFAZOWE: RoundaboutLayout = {
       entry: "east",
       exit: "north",
       ringR: 0,
-      laneOffset: 62,
+      laneOffset: 76,
       speed: 95,
-      spawnDelay: 0.45,
+      spawnDelay: 0.35,
     },
-    // Faza II: Oś N–S (prosto + skręt w prawo)
+    // Faza II: Oś N–S (lewo, prosto, prosto/prawo)
+    {
+      id: "nL",
+      color: "#60a5fa",
+      role: "NORTH",
+      entry: "north",
+      exit: "east",
+      ringR: 0,
+      laneOffset: 28,
+      speed: 90,
+      spawnDelay: 0.7,
+    },
     {
       id: "nS",
       color: "#2dd4bf",
@@ -240,7 +283,7 @@ export const DWUFAZOWE: RoundaboutLayout = {
       entry: "north",
       exit: "south",
       ringR: 0,
-      laneOffset: 36,
+      laneOffset: 52,
       speed: 105,
       spawnDelay: 0,
     },
@@ -251,18 +294,29 @@ export const DWUFAZOWE: RoundaboutLayout = {
       entry: "north",
       exit: "west",
       ringR: 0,
-      laneOffset: 62,
+      laneOffset: 76,
       speed: 95,
-      spawnDelay: 0.45,
+      spawnDelay: 0.35,
+    },
+    {
+      id: "sL",
+      color: "#c084fc",
+      role: "SOUTH",
+      entry: "south",
+      exit: "west",
+      ringR: 0,
+      laneOffset: 28,
+      speed: 90,
+      spawnDelay: 0.7,
     },
     {
       id: "sS",
-      color: "#38bdf8",
+      color: "#0ea5e9",
       role: "SOUTH",
       entry: "south",
       exit: "north",
       ringR: 0,
-      laneOffset: 36,
+      laneOffset: 52,
       speed: 105,
       spawnDelay: 0,
     },
@@ -273,9 +327,9 @@ export const DWUFAZOWE: RoundaboutLayout = {
       entry: "south",
       exit: "east",
       ringR: 0,
-      laneOffset: 62,
+      laneOffset: 76,
       speed: 95,
-      spawnDelay: 0.45,
+      spawnDelay: 0.35,
     },
   ],
   pedestrians: [

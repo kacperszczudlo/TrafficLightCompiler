@@ -78,13 +78,26 @@ export function createCrossroadsRoute(
     (entry === "south" && exit === "east") ||
     (entry === "east" && exit === "north") ||
     (entry === "north" && exit === "west");
+  const leftTurn =
+    (entry === "west" && exit === "north") ||
+    (entry === "north" && exit === "east") ||
+    (entry === "east" && exit === "south") ||
+    (entry === "south" && exit === "west");
 
-  // Control point at intersection of entry and exit lane lines
+  // Punkt kontrolny krzywej Béziera: dla lewoskrętu przeciwne kierunki mijają się bezkolizyjnie przed sobą
   const ctrl: Point = straight
     ? { x: (enterBox.x + leaveBox.x) / 2, y: (enterBox.y + leaveBox.y) / 2 }
-    : entry === "north" || entry === "south"
-      ? { x: enterBox.x, y: leaveBox.y }
-      : { x: leaveBox.x, y: enterBox.y };
+    : leftTurn
+      ? entry === "west"
+        ? { x: cx - 12, y: cy + 12 }
+        : entry === "east"
+          ? { x: cx + 12, y: cy - 12 }
+          : entry === "north"
+            ? { x: cx - 12, y: cy - 12 }
+            : { x: cx + 12, y: cy + 12 }
+      : entry === "north" || entry === "south"
+        ? { x: enterBox.x, y: leaveBox.y }
+        : { x: leaveBox.x, y: enterBox.y };
 
   const seg1 = Math.hypot(enterBox.x - start.x, enterBox.y - start.y);
   const seg2 = straight
