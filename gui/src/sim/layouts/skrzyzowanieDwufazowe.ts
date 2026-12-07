@@ -8,95 +8,92 @@ const BOX = 98;
 const HW = 94;
 const STOP = 50;
 const ZEBRA = 24;
-const GAP = 32;
-const HEAD = 74;
 
 function buildSignals(): SignalSpec[] {
-  const stopN = CY - BOX - STOP;
-  const stopS = CY + BOX + STOP;
-  const stopE = CX + BOX + STOP;
-  const zebraN = CY - BOX - ZEBRA;
-  const zebraE = CX + BOX + ZEBRA;
-  const armN = CY - HW;
-  const armS = CY + HW;
-  const armW = CX - HW;
-  const armE = CX + HW;
-  const southClear = (edge: number) => edge + GAP + HEAD;
-  const northClear = (edge: number) => edge - GAP;
+  const colInL = CX - 120; // 380
+  const colInR = CX + 120; // 620
+  const colOutL = CX - 180; // 320
+  const colOutR = CX + 180; // 680
+  const rowTop = CY - 156; // 219 — etykiety powyżej pieszych (253/265)
+  const rowBot = CY + 222; // 597 — timery poniżej pieszych (485/497)
 
   return [
+    // Wloty pojazdów (symetrycznie względem osi skrzyżowania)
     {
       id: "sigN",
       role: "NORTH",
-      x: armW - GAP,
-      y: stopN,
+      x: colInL,
+      y: rowTop,
       kind: "vehicle",
       label: "WLOT N",
     },
     {
       id: "sigS",
       role: "SOUTH",
-      x: armE + GAP,
-      y: stopS,
+      x: colInR,
+      y: rowBot,
       kind: "vehicle",
       label: "WLOT S",
     },
     {
       id: "sigW",
       role: "WEST",
-      x: 334,
-      y: 575,
+      x: colOutL,
+      y: rowBot,
       kind: "vehicle",
       label: "WLOT W",
     },
     {
       id: "sigE",
       role: "EAST",
-      x: stopE,
-      y: northClear(armN),
+      x: colOutR,
+      y: rowTop,
       kind: "vehicle",
       label: "WLOT E",
     },
+
     // Piesi_WE: przejścia na ramionach N i S (równoległe do osi W–E)
     {
       id: "pedN",
       role: "PEDESTRIAN_WE",
-      x: armE + GAP,
-      y: northClear(zebraN),
+      x: colInR,
+      y: rowTop,
       kind: "pedestrian",
       label: "PIESI WE",
     },
     {
       id: "pedS",
       role: "PEDESTRIAN_WE",
-      x: 390,
-      y: 525,
+      x: colInL,
+      y: rowBot,
       kind: "pedestrian",
       label: "PIESI WE",
     },
+
     // Piesi_NS: przejścia na ramionach W i E (równoległe do osi N–S)
     {
       id: "pedW",
       role: "PEDESTRIAN_NS",
-      x: 318,
-      y: northClear(armN),
+      x: colOutL,
+      y: rowTop,
       kind: "pedestrian",
       label: "PIESI NS",
     },
     {
       id: "pedE",
       role: "PEDESTRIAN_NS",
-      x: zebraE + GAP,
-      y: southClear(armS),
+      x: colOutR,
+      y: rowBot,
       kind: "pedestrian",
       label: "PIESI NS",
     },
+
     // Sygnalizator tramwajowy STK (poza tarczą skrzyżowania — na zieleni nad wlotem W)
     {
       id: "tramWE",
       role: "TRAM_WE",
-      x: 243,
-      y: 235,
+      x: CX - 245,
+      y: rowTop,
       kind: "tram",
       label: "W↔E",
     },

@@ -52,7 +52,10 @@ function addPoleUp(g: Konva.Group, footY: number, headBottom: number) {
 }
 
 /** Same sekundy (np. „12”), bez strzałek / myślników. */
-function attachCountdown(g: Konva.Group, y: number): (sec: number | null) => void {
+function attachCountdown(
+  g: Konva.Group,
+  y: number,
+): (sec: number | null) => void {
   const countdown = new Konva.Text({
     x: -28,
     y,
@@ -129,26 +132,14 @@ export function createSignalNode(spec: SignalSpec): SignalNode {
     );
     const bar = new Konva.Rect({
       x: -12,
-      y: headTop + 34,
+      y: headTop + 36,
       width: 24,
-      height: 7,
+      height: 8,
       fill: "#ef4444",
       cornerRadius: 2,
       name: "tram-bar",
     });
     g.add(bar);
-    const status = new Konva.Text({
-      x: -16,
-      y: headTop + 44,
-      width: 32,
-      text: "CZERW.",
-      fontSize: 9,
-      fontStyle: "bold",
-      fill: "#ef4444",
-      align: "center",
-      name: "tram-status",
-    });
-    g.add(status);
     addPoleUp(g, 0, headBottom);
     if (spec.label) {
       g.add(
@@ -164,13 +155,11 @@ export function createSignalNode(spec: SignalSpec): SignalNode {
         }),
       );
     }
-    g.setCountdown = attachCountdown(g, spec.label ? 20 : 8);
+    g.setCountdown = attachCountdown(g, headTop - 16);
     g.setSignalState = (state: string) => {
       const go = isLit(state, "green");
       const warn = isLit(state, "yellow");
       bar.fill(go ? "#22c55e" : warn ? "#fbbf24" : "#ef4444");
-      status.text(go ? "ZIEL." : warn ? "ŻÓŁ." : "CZERW.");
-      status.fill(go ? "#22c55e" : warn ? "#fbbf24" : "#ef4444");
     };
     return g;
   }
@@ -287,12 +276,16 @@ export function createSignalNode(spec: SignalSpec): SignalNode {
       }),
     );
   }
-  g.setCountdown = attachCountdown(g, spec.label ? 22 : 8);
+  g.setCountdown = attachCountdown(g, headTop - 16);
   g.setSignalState = (state: string) => {
     nodes.forEach(({ c, color }) => {
       const on = isLit(state, color);
       const lit =
-        color === "red" ? "#ef4444" : color === "yellow" ? "#fbbf24" : "#22c55e";
+        color === "red"
+          ? "#ef4444"
+          : color === "yellow"
+            ? "#fbbf24"
+            : "#22c55e";
       c.fill(on ? lit : "#1e293b");
       c.shadowColor(lit);
       c.shadowBlur(on ? 8 : 0);

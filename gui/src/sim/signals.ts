@@ -44,6 +44,8 @@ export function resolveSignal(
       if (lk.includes("piesi_ns") || lk.includes("piesi_sn")) return sigValue;
     } else if (lower === "pedestrian") {
       if (lk.includes("pies") || lk.includes("pedestrian")) return sigValue;
+    } else if (lower === "bike") {
+      if (lk.includes("rower") || lk.includes("bike")) return sigValue;
     }
   }
   if (lower === "pedestrian_we" || lower === "pedestrian_ns") {

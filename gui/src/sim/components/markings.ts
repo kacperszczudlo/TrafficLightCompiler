@@ -86,8 +86,8 @@ export function buildYieldLine(
   return new Konva.Line({
     points,
     stroke: WHITE,
-    strokeWidth: 5,
-    dash: [12, 9],
+    strokeWidth: 3.5,
+    dash: [10, 8],
     listening: false,
     name: `yield-${stop.dir}`,
   });
@@ -101,7 +101,7 @@ export function buildZebra(
   const g = new Konva.Group({ listening: false, name: `zebra-${z.dir}` });
   const { cx, cy, ringOuter } = layout;
   const dist = ringOuter + z.out;
-  const half = Math.min(arm.halfWidth - 2, 70);
+  const half = arm.halfWidth - 2;
   const stripe = 11;
   const gap = 7;
   const h = z.height;
@@ -215,8 +215,8 @@ export function buildArmLaneDashes(
 ): Konva.Group {
   const g = new Konva.Group({ listening: false });
   const { cx, cy, ringOuter } = layout;
-  // Linie pasów przez CAŁĄ długość wlotu (od krawędzi canvasu do pierścienia)
-  const inner = ringOuter + 2;
+  // Linie pasów za linią zatrzymania (nie przecinają zebry, ścieżki rowerowej ani linii ustąp)
+  const inner = ringOuter + (layout.bikeRingR ? 56 : 54);
   const sepOffsets = new Set<number>();
   const ins = arm.lanes
     .filter((l) => l.kind === "in")
