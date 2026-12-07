@@ -270,6 +270,7 @@ class TestAllExampleFiles(unittest.TestCase):
         examples_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "examples"))
         expected_results = {
             "rondo_autorskie.traffic": (True, None),
+            "skrzyzowanie_dwufazowe.traffic": (True, None),
         }
 
         files = [f for f in os.listdir(examples_dir) if f.endswith(".traffic")]

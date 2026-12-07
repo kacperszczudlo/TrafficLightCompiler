@@ -8,6 +8,7 @@ EXAMPLES_DIR = os.path.join(BASE_DIR, "examples")
 
 KEY_EXAMPLES = [
     "rondo_autorskie.traffic",
+    "skrzyzowanie_dwufazowe.traffic",
 ]
 
 
