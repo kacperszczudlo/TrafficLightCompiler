@@ -41,13 +41,10 @@ import time
 import argparse
 from datetime import datetime
 
-# Definicja kierunkow i ich typow
 DIRECTIONS = {directions_json}
 
-# Tabela przejsc deterministycznego automatu skonczonego Moore'a
 STATES = {states_json}
 
-# Kolory ANSI dla konsoli
 ANSI_RED = "\\033[91m"
 ANSI_YELLOW = "\\033[93m"
 ANSI_GREEN = "\\033[92m"

@@ -1,7 +1,3 @@
-// ============================================================================
-// RONDO AUTORSKIE — jedyny przykład demo (tramwaj + przejazd kolejowy).
-// ============================================================================
-
 skrzyzowanie "Rondo_Autorskie" {
     kierunki {
         Wlot_Zachod: pojazdy;
@@ -11,6 +7,7 @@ skrzyzowanie "Rondo_Autorskie" {
         Tramwaj_Linia_WE: tramwaje;
         Tramwaj_Linia_NS: tramwaje;
         Piesi_Przejscia: piesi;
+        Rowery_Przejazdy: rowery;
     }
 
     kolizje {
@@ -31,6 +28,11 @@ skrzyzowanie "Rondo_Autorskie" {
         Piesi_Przejscia <-> Wlot_Wschod;
         Piesi_Przejscia <-> Wlot_Poludnie;
         Piesi_Przejscia <-> Wlot_Polnoc;
+
+        Rowery_Przejazdy <-> Wlot_Zachod;
+        Rowery_Przejazdy <-> Wlot_Wschod;
+        Rowery_Przejazdy <-> Wlot_Poludnie;
+        Rowery_Przejazdy <-> Wlot_Polnoc;
     }
 
     cykl {
@@ -42,6 +44,7 @@ skrzyzowanie "Rondo_Autorskie" {
             Tramwaj_Linia_WE: TRAM_JAZDA;
             Tramwaj_Linia_NS: TRAM_STOJ;
             Piesi_Przejscia: CZERWONE;
+            Rowery_Przejazdy: CZERWONE;
         }
 
         krok(czas: 3s) {
@@ -52,6 +55,7 @@ skrzyzowanie "Rondo_Autorskie" {
             Tramwaj_Linia_WE: TRAM_UWAGA;
             Tramwaj_Linia_NS: TRAM_STOJ;
             Piesi_Przejscia: CZERWONE;
+            Rowery_Przejazdy: CZERWONE;
         }
 
         krok(czas: 2s) {
@@ -62,6 +66,7 @@ skrzyzowanie "Rondo_Autorskie" {
             Tramwaj_Linia_WE: TRAM_STOJ;
             Tramwaj_Linia_NS: TRAM_STOJ;
             Piesi_Przejscia: CZERWONE;
+            Rowery_Przejazdy: CZERWONE;
         }
 
         krok(czas: 22s) {
@@ -72,6 +77,7 @@ skrzyzowanie "Rondo_Autorskie" {
             Tramwaj_Linia_WE: TRAM_STOJ;
             Tramwaj_Linia_NS: TRAM_JAZDA;
             Piesi_Przejscia: CZERWONE;
+            Rowery_Przejazdy: CZERWONE;
         }
 
         krok(czas: 3s) {
@@ -82,9 +88,21 @@ skrzyzowanie "Rondo_Autorskie" {
             Tramwaj_Linia_WE: TRAM_STOJ;
             Tramwaj_Linia_NS: TRAM_UWAGA;
             Piesi_Przejscia: CZERWONE;
+            Rowery_Przejazdy: CZERWONE;
         }
 
-        krok(czas: 15s) {
+        krok(czas: 2s) {
+            Wlot_Zachod: CZERWONE;
+            Wlot_Wschod: CZERWONE;
+            Wlot_Poludnie: CZERWONE;
+            Wlot_Polnoc: CZERWONE;
+            Tramwaj_Linia_WE: TRAM_STOJ;
+            Tramwaj_Linia_NS: TRAM_STOJ;
+            Piesi_Przejscia: CZERWONE;
+            Rowery_Przejazdy: CZERWONE_ZOLTE;
+        }
+
+        krok(czas: 13s) {
             Wlot_Zachod: CZERWONE;
             Wlot_Wschod: CZERWONE;
             Wlot_Poludnie: CZERWONE;
@@ -92,6 +110,18 @@ skrzyzowanie "Rondo_Autorskie" {
             Tramwaj_Linia_WE: TRAM_STOJ;
             Tramwaj_Linia_NS: TRAM_STOJ;
             Piesi_Przejscia: ZIELONE;
+            Rowery_Przejazdy: ZIELONE;
+        }
+
+        krok(czas: 2s) {
+            Wlot_Zachod: CZERWONE;
+            Wlot_Wschod: CZERWONE;
+            Wlot_Poludnie: CZERWONE;
+            Wlot_Polnoc: CZERWONE;
+            Tramwaj_Linia_WE: TRAM_STOJ;
+            Tramwaj_Linia_NS: TRAM_STOJ;
+            Piesi_Przejscia: CZERWONE;
+            Rowery_Przejazdy: ZOLTE;
         }
 
         krok(czas: 3s) {
@@ -102,6 +132,7 @@ skrzyzowanie "Rondo_Autorskie" {
             Tramwaj_Linia_WE: TRAM_STOJ;
             Tramwaj_Linia_NS: TRAM_STOJ;
             Piesi_Przejscia: CZERWONE;
+            Rowery_Przejazdy: CZERWONE;
         }
     }
 }
