@@ -48,6 +48,14 @@ class TrafficCompilerHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/examples":
             self.handle_get_examples()
             return
+        elif parsed.path == "/healthz":
+            body = b'{"status":"ok"}'
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         elif parsed.path == "/" or parsed.path == "/index.html":
             self.path = "/index.html"
             return super().do_GET()
@@ -128,11 +136,14 @@ def find_free_port(preferred_ports=[8000, 8080, 8888, 5000]):
         return s.getsockname()[1]
 
 def main():
-    port = find_free_port()
-    server_address = ("127.0.0.1", port)
+    env_port = os.environ.get("PORT")
+    is_cloud = env_port is not None
+    port = int(env_port) if env_port else find_free_port()
+    host = os.environ.get("HOST") or ("0.0.0.0" if is_cloud else "127.0.0.1")
+    server_address = (host, port)
     httpd = ThreadingHTTPServer(server_address, TrafficCompilerHandler)
 
-    url = f"http://localhost:{port}"
+    url = f"http://{host}:{port}" if is_cloud else f"http://localhost:{port}"
     static_root = resolve_gui_dir()
     print("=" * 70)
     print("TrafficLightCompiler — GUI i symulator (Vite + Konva)")
@@ -142,8 +153,8 @@ def main():
     print("[*] Ctrl+C — stop")
     print("=" * 70)
 
-    # Otwórz przeglądarkę automatycznie, jeśli nie przekazano flagi --no-browser
-    if "--no-browser" not in sys.argv:
+    # Otwórz przeglądarkę automatycznie tylko lokalnie (bez zmiennej PORT i bez --no-browser)
+    if not is_cloud and "--no-browser" not in sys.argv:
         try:
             webbrowser.open(url)
         except Exception:
