@@ -79,18 +79,31 @@ export function ringLaneForExit(steps: number, lanes: number[]): number {
   return mid;
 }
 
-/** Kierunkowskaz tylko przy realnej zmianie pasa / przed zjazdem. */
-export function blinkerFor(
-  progress: number,
-  _steps: number,
+/** Kierunkowskaz na pierścieniu ronda: zmiana pasa (lewo/prawo) lub przygotowanie do zjazdu (prawo). */
+export function ringBlinkerFor(
+  ringT: number,
+  steps: number,
   entryR: number,
   exitR: number,
 ): Blinker {
   const inward = exitR < entryR - 5;
   const outward = exitR > entryR + 5;
-  if (inward && progress > 0.3 && progress < 0.58) return "left";
-  if (outward && progress > 0.3 && progress < 0.62) return "right";
-  if (progress > 0.7) return "right";
+  if (steps <= 1) return ringT >= 0.25 ? "right" : "none";
+  if (
+    inward &&
+    (steps >= 3 ? ringT >= 0.45 && ringT <= 0.8 : ringT >= 0.15 && ringT <= 0.6)
+  ) {
+    return "left";
+  }
+  if (
+    outward &&
+    (steps >= 3
+      ? ringT >= 0.45 && ringT <= 0.95
+      : ringT >= 0.15 && ringT <= 0.85)
+  ) {
+    return "right";
+  }
+  if (ringT >= 0.68) return "right";
   return "none";
 }
 
@@ -240,13 +253,6 @@ export function createRoundaboutRoute(
   const wSum = weights.reduce((s, w) => s + w, 0);
   const handle = 72;
 
-  function withBlink(p: PathSample, progress: number): PathSample {
-    return {
-      ...p,
-      blinker: blinkerFor(progress, steps, entryRingR, exitRingR),
-    };
-  }
-
   /** Parametr u∈[0,1] wzdłuż segmentów (jeszcze nie po długości). */
   function sampleParam(uIn: number): PathSample {
     const uClamped = Math.max(0, Math.min(1, uIn));
@@ -267,7 +273,7 @@ export function createRoundaboutRoute(
         handle,
         Math.hypot(arcIn.x - em.x, arcIn.y - em.y) * 0.45,
       );
-      return bezier(
+      const p = bezier(
         em,
         {
           x: em.x * 0.25 + entryGate.x * 0.75,
@@ -277,6 +283,10 @@ export function createRoundaboutRoute(
         arcIn,
         t,
       );
+      return {
+        ...p,
+        blinker: steps <= 1 && t > 0.5 ? "right" : "none",
+      };
     }
     u -= weights[1];
     if (u <= weights[2]) {
@@ -290,13 +300,13 @@ export function createRoundaboutRoute(
         x: cx + Math.cos(ang) * r,
         y: cy + Math.sin(ang) * r,
         angle: Math.atan2(tang.y, tang.x),
-        blinker: "none",
+        blinker: ringBlinkerFor(t, steps, entryRingR, exitRingR),
       };
     }
     u -= weights[2];
     if (u <= weights[3]) {
       const t = u / weights[3];
-      return bezier(
+      const p = bezier(
         exitArcPt,
         {
           x: exitArcPt.x + tExit.x * handle,
@@ -306,6 +316,10 @@ export function createRoundaboutRoute(
         xm,
         t,
       );
+      return {
+        ...p,
+        blinker: t < 0.72 ? "right" : "none",
+      };
     }
     u -= weights[3];
     const t = Math.min(1, u / weights[4]);
@@ -351,7 +365,7 @@ export function createRoundaboutRoute(
 
   function sample(progress: number): PathSample {
     const prog = Math.max(0, Math.min(1, progress));
-    return withBlink(sampleParam(uAtDistanceFrac(prog)), prog);
+    return sampleParam(uAtDistanceFrac(prog));
   }
 
   function progressAtStop(pred: (p: PathSample) => boolean): number {
