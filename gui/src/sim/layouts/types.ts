@@ -89,6 +89,7 @@ export interface PedSpawn {
 export interface RoundaboutLayout {
   id: string;
   name: string;
+  kind?: "roundabout" | "crossroads";
   width: number;
   height: number;
   cx: number;

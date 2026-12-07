@@ -1,6 +1,10 @@
 export interface DfaModel {
   name: string;
-  states: { id?: string; duration_ms?: number; outputs: Record<string, string> }[];
+  states: {
+    id?: string;
+    duration_ms?: number;
+    outputs: Record<string, string>;
+  }[];
 }
 
 export function resolveSignal(
@@ -23,12 +27,28 @@ export function resolveSignal(
     } else if (lower === "east") {
       if (lk.includes("wschod") || lk.includes("east")) return sigValue;
     } else if (lower === "tram_we") {
-      if (lk.includes("tramwaj_linia_we") || (lk.includes("tramwaj") && lk.includes("_we")))
+      if (
+        lk.includes("tramwaj_linia_we") ||
+        (lk.includes("tramwaj") && lk.includes("_we"))
+      )
         return sigValue;
     } else if (lower === "tram_ns") {
-      if (lk.includes("tramwaj_linia_ns") || (lk.includes("tramwaj") && lk.includes("_ns")))
+      if (
+        lk.includes("tramwaj_linia_ns") ||
+        (lk.includes("tramwaj") && lk.includes("_ns"))
+      )
         return sigValue;
+    } else if (lower === "pedestrian_we") {
+      if (lk.includes("piesi_we") || lk.includes("piesi_ew")) return sigValue;
+    } else if (lower === "pedestrian_ns") {
+      if (lk.includes("piesi_ns") || lk.includes("piesi_sn")) return sigValue;
     } else if (lower === "pedestrian") {
+      if (lk.includes("pies") || lk.includes("pedestrian")) return sigValue;
+    }
+  }
+  if (lower === "pedestrian_we" || lower === "pedestrian_ns") {
+    for (const [dirKey, sigValue] of Object.entries(outputs)) {
+      const lk = dirKey.toLowerCase();
       if (lk.includes("pies") || lk.includes("pedestrian")) return sigValue;
     }
   }
@@ -44,7 +64,13 @@ export function secondsUntilGreen(
 ): number {
   if (!dfa?.states?.length) return 0;
   if (isSignalGreen(resolveSignal(dfa, stateIndex, role))) return 0;
-  return secondsUntilMatch(dfa, stateIndex, stateRemaining, role, isSignalGreen);
+  return secondsUntilMatch(
+    dfa,
+    stateIndex,
+    stateRemaining,
+    role,
+    isSignalGreen,
+  );
 }
 
 /**
@@ -62,12 +88,30 @@ export function signalCountdownSec(
   if (!dfa?.states?.length) return 0;
   const cur = resolveSignal(dfa, stateIndex, role);
   if (isSignalGreen(cur)) {
-    return secondsUntilMatch(dfa, stateIndex, stateRemaining, role, (s) => !isSignalGreen(s));
+    return secondsUntilMatch(
+      dfa,
+      stateIndex,
+      stateRemaining,
+      role,
+      (s) => !isSignalGreen(s),
+    );
   }
   if (isSignalYellow(cur)) {
-    return secondsUntilMatch(dfa, stateIndex, stateRemaining, role, (s) => !isSignalYellow(s));
+    return secondsUntilMatch(
+      dfa,
+      stateIndex,
+      stateRemaining,
+      role,
+      (s) => !isSignalYellow(s),
+    );
   }
-  return secondsUntilMatch(dfa, stateIndex, stateRemaining, role, isSignalGreen);
+  return secondsUntilMatch(
+    dfa,
+    stateIndex,
+    stateRemaining,
+    role,
+    isSignalGreen,
+  );
 }
 
 function secondsUntilMatch(
@@ -125,7 +169,11 @@ export function labelForSignal(sig: string): string {
 export function chipClass(sig: string): string {
   const s = (sig || "").toUpperCase();
   if (isSignalGreen(sig)) return "green";
-  if (s.includes("CZERWONE_ZOLTE") || s.includes("RED_YELLOW") || isSignalYellow(sig))
+  if (
+    s.includes("CZERWONE_ZOLTE") ||
+    s.includes("RED_YELLOW") ||
+    isSignalYellow(sig)
+  )
     return "yellow";
   return "red";
 }
