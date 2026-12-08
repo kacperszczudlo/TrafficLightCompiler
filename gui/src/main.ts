@@ -676,12 +676,13 @@ function paintHud() {
     chip.className = "signal-chip";
     const eta =
       c.countdown != null && c.countdown > 0
-        ? ` ${Math.ceil(c.countdown)}s`
+        ? `${Math.ceil(c.countdown)}s`
         : "";
+    chip.title = `${c.name}: ${c.label}${eta ? ` ${eta}` : ""}`;
     chip.innerHTML = `
       <span class="sig-dot ${c.cls}" aria-hidden="true"></span>
       <span class="dir-name">${c.name}</span>
-      <span class="sig-indicator ${c.cls}">${c.label}${eta}</span>
+      <span class="sig-indicator ${c.cls}">${eta || "•"}</span>
     `;
     signalsGrid.appendChild(chip);
   });
