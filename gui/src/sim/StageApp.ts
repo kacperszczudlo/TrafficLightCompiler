@@ -17,6 +17,7 @@ export interface StageLayers {
   asphalt: Konva.Layer;
   tracks: Konva.Layer;
   markings: Konva.Layer;
+  heatmap: Konva.Layer;
   signals: Konva.Layer;
   actors: Konva.Layer;
   debug: Konva.Layer;
@@ -40,6 +41,11 @@ export class StageApp {
       asphalt: new Konva.Layer({ name: "asphalt" }),
       tracks: new Konva.Layer({ name: "tracks" }),
       markings: new Konva.Layer({ name: "markings" }),
+      heatmap: new Konva.Layer({
+        name: "heatmap",
+        visible: false,
+        listening: false,
+      }),
       signals: new Konva.Layer({ name: "signals" }),
       actors: new Konva.Layer({ name: "actors" }),
       debug: new Konva.Layer({ name: "debug", visible: false }),
@@ -86,11 +92,40 @@ export class StageApp {
     this.layers.debug.batchDraw();
   }
 
+  setHeatmap(enabled: boolean) {
+    this.layers.heatmap.visible(enabled);
+    this.layers.heatmap.batchDraw();
+  }
+
+  setHeatmapImage(canvas: HTMLCanvasElement | null) {
+    const layer = this.layers.heatmap;
+    layer.destroyChildren();
+    if (canvas) {
+      layer.add(
+        new Konva.Image({
+          x: 0,
+          y: 0,
+          width: this.layout.width,
+          height: this.layout.height,
+          image: canvas,
+          listening: false,
+        }),
+      );
+    }
+    if (layer.visible()) {
+      layer.batchDraw();
+    }
+  }
+
   rebuildStatic() {
     const L = this.layout;
     const { cx, cy } = L;
     Object.values(this.layers).forEach((layer) => {
-      if (layer !== this.layers.actors && layer !== this.layers.debug) {
+      if (
+        layer !== this.layers.actors &&
+        layer !== this.layers.debug &&
+        layer !== this.layers.heatmap
+      ) {
         layer.destroyChildren();
       }
     });

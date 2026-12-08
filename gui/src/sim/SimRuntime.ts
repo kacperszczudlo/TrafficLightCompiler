@@ -24,6 +24,7 @@ import {
   type DfaModel,
   resolveSignal,
   isSignalGreen,
+  isSignalUncontrolled,
   labelForSignal,
   chipClass,
   signalCountdownSec,
@@ -46,6 +47,8 @@ interface VehicleActor {
   /** Stop przed torem od wschodu (zjazd na W). */
   railGateOut: number | null;
   waitTimer: number;
+  stallTimer?: number;
+  lastBlockReason?: string;
   /** Pozostały czas przed pierwszym ruchem (wyrównany start). */
   spawnHold: number;
   isBus?: boolean;
@@ -89,7 +92,11 @@ interface BikeActor {
   spawnHold: number;
   waitTimer: number;
   crossingArm: Cardinal | null;
+  bikeStall?: number;
 }
+
+export type TrafficProfile =
+  "normal" | "heavy" | "rush_morning" | "rush_evening";
 
 export interface SimHud {
   stateId: string;
@@ -99,6 +106,12 @@ export interface SimHud {
   progress: number;
   chips: { name: string; label: string; cls: string; countdown?: number }[];
   collisions: string[];
+  metrics: {
+    completed: number;
+    throughputPerMin: string;
+    avgWaitSec: string;
+    queued: number;
+  };
 }
 
 export class SimRuntime {
@@ -112,6 +125,21 @@ export class SimRuntime {
   private running = false;
   private speed = 1;
   private debug = false;
+  private nightMode = false;
+  private blinkPhase = 0;
+  private trafficProfile: TrafficProfile = "normal";
+  private heatmapEnabled = false;
+  private simTimeSec = 0;
+  private completedVehicles = 0;
+  private totalWaitSec = 0;
+  private queuedVehicles = 0;
+  private heatGrid: Float32Array | null = null;
+  private heatCols = 0;
+  private heatRows = 0;
+  private heatCanvas: HTMLCanvasElement | null = null;
+  private heatDirty = false;
+  private heatAccumDt = 0;
+  private static readonly HEAT_CELL = 24;
   /** Callback UI gdy pauza z kolizji (przycisk Wznów + debug). */
   private onPausedByCollision: (() => void) | null = null;
   private vehicles: VehicleActor[] = [];
@@ -129,6 +157,7 @@ export class SimRuntime {
   /** Skręt W→S po łuku SW (jak realne rozjazdy na Czyżyńskim). */
   private tramTurnNode: Konva.Group | null = null;
   /** Pociąg po lewej (N→S); progress poza [0,1] = poza kadrem. */
+  private tramMoving = { ew: false, we: false, ns: false, sn: false };
   private trainT = -0.35;
   private trainNode: Konva.Group | null = null;
   /** Czas zatrzymania pociągu przed przejazdem (do przerywania ewentualnych deadlocków). */
@@ -161,6 +190,7 @@ export class SimRuntime {
     if (this.layout.id === layout.id) return;
     this.layout = layout;
     this.stageApp.setLayout(layout);
+    this.resetMetrics();
     this.spawnActors();
     this.syncSignals();
   }
@@ -175,6 +205,7 @@ export class SimRuntime {
       this.stateTotal = (dfa.states[0].duration_ms || 1000) / 1000;
       this.stateRemaining = this.stateTotal;
     }
+    this.resetMetrics();
     this.spawnActors();
     this.syncSignals();
     if (!this.debug) {
@@ -208,6 +239,66 @@ export class SimRuntime {
     if (!v) this.stageApp.clearDebug();
   }
 
+  isNightMode(): boolean {
+    return this.nightMode;
+  }
+
+  setNightMode(v: boolean) {
+    this.nightMode = v;
+    if (v) {
+      this.trainT = -0.5;
+      this.barriersDown = false;
+      this.railHudStop = false;
+      this.railHudCountdown = 0;
+    }
+    this.poseTrain(0);
+    this.syncSignals();
+    this.lastHud = this.buildHud();
+  }
+
+  getTrafficProfile(): TrafficProfile {
+    return this.trafficProfile;
+  }
+
+  setTrafficProfile(p: TrafficProfile) {
+    if (this.trafficProfile === p) return;
+    this.trafficProfile = p;
+    this.resetMetrics();
+    this.spawnActors();
+    this.lastHud = this.buildHud();
+  }
+
+  isHeatmap(): boolean {
+    return this.heatmapEnabled;
+  }
+
+  setHeatmap(v: boolean) {
+    this.heatmapEnabled = v;
+    this.stageApp.setHeatmap(v);
+    if (v) {
+      this.renderHeatmap();
+      this.heatDirty = false;
+    }
+  }
+
+  resetMetrics() {
+    this.simTimeSec = 0;
+    this.completedVehicles = 0;
+    this.totalWaitSec = 0;
+    this.queuedVehicles = 0;
+    this.heatCols = Math.ceil(this.layout.width / SimRuntime.HEAT_CELL);
+    this.heatRows = Math.ceil(this.layout.height / SimRuntime.HEAT_CELL);
+    this.heatGrid = new Float32Array(this.heatCols * this.heatRows);
+    this.heatDirty = false;
+    this.heatAccumDt = 0;
+    this.stageApp.setHeatmapImage(null);
+  }
+
+  private resolveEffectiveSignal(role: string): string {
+    if (this.nightMode) return "YELLOW_FLASHING";
+    return resolveSignal(this.dfa, this.stateIndex, role);
+  }
+
   stepState() {
     this.advanceState();
   }
@@ -222,16 +313,30 @@ export class SimRuntime {
         progress: 0,
         chips: [],
         collisions: [],
+        metrics: {
+          completed: 0,
+          throughputPerMin: "0.0",
+          avgWaitSec: "0.0 s",
+          queued: 0,
+        },
       }
     );
   }
 
   tick(dt: number) {
     if (!this.dfa?.states?.length) return;
+    this.blinkPhase += dt;
     if (this.running) {
+      this.simTimeSec += dt * this.speed;
       this.stateRemaining -= dt * this.speed;
       if (this.stateRemaining <= 0) this.advanceState();
       this.updateActors(dt);
+      this.heatAccumDt += dt;
+      if (this.heatmapEnabled && this.heatDirty && this.heatAccumDt >= 0.25) {
+        this.heatAccumDt = 0;
+        this.heatDirty = false;
+        this.renderHeatmap();
+      }
     }
     this.syncSignals();
     this.drawDebug();
@@ -257,7 +362,35 @@ export class SimRuntime {
     const layer = this.stageApp.layers.actors;
 
     const isCrossroads = L.kind === "crossroads";
-    L.vehicles.forEach((v) => {
+    const vehicleSpecs = [...L.vehicles];
+    if (this.trafficProfile !== "normal") {
+      L.vehicles.forEach((v) => {
+        if (v.kind === "bus") return;
+        const extraDelays: number[] = [];
+        if (this.trafficProfile === "heavy") {
+          extraDelays.push(2.0);
+        } else if (
+          this.trafficProfile === "rush_morning" &&
+          (v.entry === "west" || v.entry === "north")
+        ) {
+          extraDelays.push(1.6, 3.2);
+        } else if (
+          this.trafficProfile === "rush_evening" &&
+          (v.entry === "east" || v.entry === "south")
+        ) {
+          extraDelays.push(1.6, 3.2);
+        }
+        extraDelays.forEach((offset, idx) => {
+          vehicleSpecs.push({
+            ...v,
+            id: `${v.id}-${this.trafficProfile}-${idx}`,
+            spawnDelay: (v.spawnDelay ?? 0) + offset,
+            speed: Math.max(70, v.speed * (0.94 + (idx % 2) * 0.08)),
+          });
+        });
+      });
+    }
+    vehicleSpecs.forEach((v) => {
       const steps = ccwSteps(v.entry, v.exit);
       const exitRingR = v.exitRingR ?? ringLaneForExit(steps, L.ringLanes);
       const entryRingR = v.ringR;
@@ -761,6 +894,39 @@ export class SimRuntime {
 
   private poseTrain(dt: number = 0) {
     const L = this.layout;
+    if (this.nightMode) {
+      this.trainT = -0.5;
+      if (this.trainNode) this.trainNode.visible(false);
+      this.barriersDown = false;
+      this.railHudStop = false;
+      this.railHudCountdown = 0;
+      const animStep = Math.min(1, dt * 2.8 * this.speed);
+      this.barrierAnim = Math.max(0, this.barrierAnim - animStep);
+      const openFrac = 1 - this.barrierAnim;
+      for (const b of this.barriers) {
+        const foldAway = (b.getAttr("foldAway") as number) || 1;
+        const armTop = b.findOne(".arm-top") as Konva.Group | null;
+        const armBot = b.findOne(".arm-bot") as Konva.Group | null;
+        if (armTop) {
+          armTop.scaleY(1);
+          armTop.rotation(-foldAway * 90 * openFrac);
+        }
+        if (armBot) {
+          armBot.scaleY(1);
+          armBot.rotation(foldAway * 90 * openFrac);
+        }
+      }
+      [this.railLightW, this.railLightE].forEach((g) => {
+        if (!g) return;
+        const red = g.findOne(".bulb-r") as Konva.Circle | null;
+        const green = g.findOne(".bulb-g") as Konva.Circle | null;
+        const cd = g.findOne(".countdown") as Konva.Text | null;
+        if (red) red.fill("#1e293b");
+        if (green) green.fill("#1e293b");
+        if (cd) cd.text("");
+      });
+      return;
+    }
     const y = this.trainY();
     if (this.trainNode) {
       this.trainNode.visible(this.trainT > -0.02 && this.trainT < 1.02);
@@ -892,12 +1058,16 @@ export class SimRuntime {
   private updateActors(dt: number) {
     const L = this.layout;
     // Trams: przeciwne kierunki = osobne tory; osie WE⊥NS = mutex + clearance
-    const weGo = isSignalGreen(
-      resolveSignal(this.dfa, this.stateIndex, "TRAM_WE"),
-    );
-    const nsGo = isSignalGreen(
-      resolveSignal(this.dfa, this.stateIndex, "TRAM_NS"),
-    );
+    const weSig = this.resolveEffectiveSignal("TRAM_WE");
+    const nsSig = this.resolveEffectiveSignal("TRAM_NS");
+    const weGo =
+      isSignalGreen(weSig) ||
+      (isSignalUncontrolled(weSig) && this.blinkPhase % 16 < 7);
+    const nsGo =
+      isSignalGreen(nsSig) ||
+      (isSignalUncontrolled(nsSig) &&
+        this.blinkPhase % 16 >= 8 &&
+        this.blinkPhase % 16 < 15);
     const weInJunction = this.tramAxisInJunction("we");
     const nsInJunction = this.tramAxisInJunction("ns");
     const weMayEnter = weGo && !nsInJunction;
@@ -918,7 +1088,14 @@ export class SimRuntime {
         axis === "we" ? this.tramMapX(t) : L.cx + (dir > 0 ? 9.5 : -9.5);
       const ty =
         axis === "we" ? L.cy + (dir > 0 ? 9.5 : -9.5) : this.tramMapY(t);
-      const trackHalf = L.kind === "crossroads" ? 26 : 21.5;
+      if (
+        axis === "we" &&
+        this.railThreat() &&
+        tx > RAIL_X - RAIL_STOP - 55 &&
+        tx < RAIL_X + RAIL_STOP + 55
+      ) {
+        return false;
+      }
       return this.vehicles.some((v) => {
         if (v.progress <= v.stopProgress - 0.01 || v.progress >= 0.9)
           return false;
@@ -926,10 +1103,52 @@ export class SimRuntime {
         if (Math.hypot(s.x - L.cx, s.y - L.cy) > L.ringOuter + 28) return false;
         if (axis === "we") {
           const ahead = (s.x - tx) * dir;
-          return Math.abs(s.y - L.cy) < trackHalf && ahead > 18 && ahead < 88;
+          return (
+            Math.abs(s.y - ty) < 36 &&
+            (Math.abs(s.y - ty) < 16 || (v.stallTimer ?? 0) < 1.5) &&
+            ahead > -10 &&
+            ahead < (L.kind === "crossroads" ? 185 : 140)
+          );
         } else {
           const ahead = (s.y - ty) * dir;
-          return Math.abs(s.x - L.cx) < trackHalf && ahead > 18 && ahead < 88;
+          return (
+            Math.abs(s.x - tx) < 36 &&
+            (Math.abs(s.x - tx) < 16 || (v.stallTimer ?? 0) < 1.5) &&
+            ahead > -10 &&
+            ahead < 140
+          );
+        }
+      });
+    };
+    const pedBlockingTram = (
+      axis: "we" | "ns",
+      t: number,
+      dir: 1 | -1,
+    ): boolean => {
+      const tx =
+        axis === "we" ? this.tramMapX(t) : L.cx + (dir > 0 ? 9.5 : -9.5);
+      const ty =
+        axis === "we" ? L.cy + (dir > 0 ? 9.5 : -9.5) : this.tramMapY(t);
+      const pedHit = this.peds.some((p) => {
+        if (!p.crossing || p.done) return false;
+        if (axis === "we") {
+          const ahead = (p.x - tx) * dir;
+          return Math.abs(p.y - ty) < 18 && ahead > 40 && ahead < 105;
+        } else {
+          const ahead = (p.y - ty) * dir;
+          return Math.abs(p.x - tx) < 18 && ahead > 40 && ahead < 105;
+        }
+      });
+      if (pedHit) return true;
+      return this.bikes.some((b) => {
+        if (b.spawnHold > 0 || b.progress >= 1 || !b.crossingArm) return false;
+        const bs = b.path.sample(b.progress);
+        if (axis === "we") {
+          const ahead = (bs.x - tx) * dir;
+          return Math.abs(bs.y - ty) < 24 && ahead > 12 && ahead < 88;
+        } else {
+          const ahead = (bs.y - ty) * dir;
+          return Math.abs(bs.x - tx) < 24 && ahead > 12 && ahead < 88;
         }
       });
     };
@@ -939,7 +1158,8 @@ export class SimRuntime {
       dir: 1 | -1,
       mayEnter: boolean,
     ) => {
-      if (carBlockingTram(axis, t, dir)) return t;
+      if (carBlockingTram(axis, t, dir) || pedBlockingTram(axis, t, dir))
+        return t;
       const tramStep = axis === "we" ? tramStepX : tramStepY;
       const inJ = this.tramInJunction(axis, t);
       const x = axis === "we" ? this.tramMapX(t) : 0;
@@ -950,7 +1170,8 @@ export class SimRuntime {
         x <= RAIL_X - RAIL_STOP - 48;
       const committed =
         !atRailHold && (dir > 0 ? t > HOLD_LO + 0.01 : t < HOLD_HI - 0.01);
-      if (mayEnter || inJ || committed) {
+      const orthoInJ = axis === "we" ? nsInJunction : weInJunction;
+      if (mayEnter || inJ || (committed && !orthoInJ)) {
         let n = t + dir * tramStep;
         // Wyjedź za kadr, dopiero potem respawn
         if (dir > 0 && n > 1.05) n = -0.05;
@@ -978,18 +1199,28 @@ export class SimRuntime {
       );
     });
     // Przy zagrożeniu PKP tram W↔E nie wjeżdża; jeśli już na przejeździe — ewakuacja poza belki
-    this.tramEW = this.advanceTramPastRail(
+    const nextEW = this.advanceTramPastRail(
       this.tramEW,
       1,
       advance("we", this.tramEW, 1, weMayEnter && !carOnWe),
     );
-    this.tramWE = this.advanceTramPastRail(
+    const nextWE = this.advanceTramPastRail(
       this.tramWE,
       -1,
       advance("we", this.tramWE, -1, weMayEnter && !carOnWe),
     );
-    this.tramNS = advance("ns", this.tramNS, 1, nsMayEnter && !carOnNs);
-    this.tramSN = advance("ns", this.tramSN, -1, nsMayEnter && !carOnNs);
+    const nextNS = advance("ns", this.tramNS, 1, nsMayEnter && !carOnNs);
+    const nextSN = advance("ns", this.tramSN, -1, nsMayEnter && !carOnNs);
+    this.tramMoving = {
+      ew: Math.abs(nextEW - this.tramEW) > 1e-6,
+      we: Math.abs(nextWE - this.tramWE) > 1e-6,
+      ns: Math.abs(nextNS - this.tramNS) > 1e-6,
+      sn: Math.abs(nextSN - this.tramSN) > 1e-6,
+    };
+    this.tramEW = nextEW;
+    this.tramWE = nextWE;
+    this.tramNS = nextNS;
+    this.tramSN = nextSN;
 
     // Pociąg N→S: stój przed jezdnią TYLKO gdy ktoś jest na torach (ewakuacja).
     // Nie wymagaj barriersDown — inaczej tram przed belką blokował pociąg na zawsze.
@@ -1022,12 +1253,12 @@ export class SimRuntime {
 
     // Piesi: jedno przejście chodnik→chodnik; po chwili respawn (bez ping-ponga)
     this.peds.forEach((p) => {
-      const canPed = isSignalGreen(
-        resolveSignal(this.dfa, this.stateIndex, p.role),
-      );
+      const pedSig = this.resolveEffectiveSignal(p.role);
+      const pedUncontrolled = isSignalUncontrolled(pedSig);
+      const canPed = isSignalGreen(pedSig) || pedUncontrolled;
       if (p.done) {
         p.waitOff += dt * this.speed;
-        if (p.waitOff > 6) {
+        if (p.waitOff > (pedUncontrolled ? 12 : 6)) {
           p.done = false;
           p.crossing = false;
           p.waitOff = 0;
@@ -1040,10 +1271,24 @@ export class SimRuntime {
         return;
       }
       const onRoad = p.vertical
-        ? p.y > p.minY + 2 && p.y < p.maxY - 2
-        : p.x > p.minX + 2 && p.x < p.maxX - 2;
+        ? p.y >= p.minY && p.y <= p.maxY
+        : p.x >= p.minX && p.x <= p.maxX;
       if (!p.crossing) {
         if (!canPed) return;
+        const tramNearStart = this.tramAabbs("full").some((t) => {
+          const cx = t.box.x + t.box.w / 2;
+          const cy = t.box.y + t.box.h / 2;
+          return Math.hypot(p.startX - cx, p.startY - cy) < 130;
+        });
+        const carNearStart = this.vehicles.some((v) => {
+          if (v.spawnHold > 0 || v.progress >= 0.92) return false;
+          const s = v.path.sample(Math.min(1, v.progress));
+          return Math.hypot(p.startX - s.x, p.startY - s.y) < 65;
+        });
+        const bikeNearStart = this.bikeAabbs().some(
+          (bb) => Math.hypot(p.startX - bb.x, p.startY - bb.y) < 36,
+        );
+        if (tramNearStart || carNearStart || bikeNearStart) return;
         p.crossing = true;
       }
       if (!canPed && !onRoad) {
@@ -1063,14 +1308,20 @@ export class SimRuntime {
       const carInWay = this.vehicles.some((v) => {
         if (v.progress <= v.stopProgress + 0.005 || v.progress >= 0.92)
           return false;
+        if ((v.stallTimer ?? 0) >= 2.0) return false;
         const s = v.path.sample(Math.min(1, v.progress));
-        return (
-          Math.hypot(nx - s.x, ny - s.y) < 22 &&
-          Math.hypot(nx - s.x, ny - s.y) < Math.hypot(p.x - s.x, p.y - s.y)
-        );
+        const dNext = Math.hypot(nx - s.x, ny - s.y);
+        const dCur = Math.hypot(p.x - s.x, p.y - s.y);
+        if (onRoad && dNext >= dCur) return false;
+        return dNext < 28 && dNext < dCur;
       });
       const tramInWay = this.tramAabbs("full").some((t) => {
-        const pad = 16;
+        const moving =
+          (t.id === "tram-EW" && this.tramMoving.ew) ||
+          (t.id === "tram-WE" && this.tramMoving.we) ||
+          (t.id === "tram-NS" && this.tramMoving.ns) ||
+          (t.id === "tram-SN" && this.tramMoving.sn);
+        const pad = moving ? 14 : 4;
         return (
           nx >= t.box.x - pad &&
           nx <= t.box.x + t.box.w + pad &&
@@ -1078,7 +1329,12 @@ export class SimRuntime {
           ny <= t.box.y + t.box.h + pad
         );
       });
-      if (!carInWay && !tramInWay) {
+      const bikeInWay = this.bikeAabbs().some((bb) => {
+        if (bb.bikeStall >= 1.5) return false;
+        const dNext = Math.hypot(nx - bb.x, ny - bb.y);
+        return dNext < 22 && dNext < Math.hypot(p.x - bb.x, p.y - bb.y);
+      });
+      if (!carInWay && !tramInWay && !bikeInWay) {
         if (dist <= step) {
           p.x = p.endX;
           p.y = p.endY;
@@ -1097,9 +1353,9 @@ export class SimRuntime {
       const br = L.bikeRingR;
       const hw = L.arms[0].halfWidth;
       const armHalfAng = Math.asin(Math.min(0.95, (hw + 6) / br));
-      const canBikeCross = isSignalGreen(
-        resolveSignal(this.dfa, this.stateIndex, "BIKE"),
-      );
+      const bikeSig = this.resolveEffectiveSignal("BIKE");
+      const canBikeCross =
+        isSignalGreen(bikeSig) || isSignalUncontrolled(bikeSig);
       const armAtPos = (px: number, py: number): Cardinal | null => {
         if (Math.abs(Math.hypot(px - L.cx, py - L.cy) - br) > 18) return null;
         const ang = Math.atan2(py - L.cy, px - L.cx);
@@ -1155,11 +1411,26 @@ export class SimRuntime {
         }
         const bikeAhead = this.bikes.some((o) => {
           if (o.id === b.id || o.spawnHold > 0 || o.progress >= 1) return false;
+          if (curArm && (b.bikeStall ?? 0) >= 2.0) return false;
           const os = o.path.sample(o.progress);
           const d = Math.hypot(os.x - nxt.x, os.y - nxt.y);
           return d < 26 && d < Math.hypot(os.x - cur.x, os.y - cur.y);
         });
-        if (bikeAhead) return;
+        if (bikeAhead) {
+          b.bikeStall = (b.bikeStall ?? 0) + dt * this.speed;
+          return;
+        }
+        const pedInWay = this.pedAabbs().some((pb) => {
+          const px = pb.box.x + pb.box.w / 2;
+          const py = pb.box.y + pb.box.h / 2;
+          const dNext = Math.hypot(nxt.x - px, nxt.y - py);
+          const dCur = Math.hypot(cur.x - px, cur.y - py);
+          return dNext < 22 && dNext < dCur;
+        });
+        if (pedInWay) {
+          b.bikeStall = (b.bikeStall ?? 0) + dt * this.speed;
+          return;
+        }
 
         if (nextArm) {
           const carInWay = this.vehicles.some((v) => {
@@ -1170,10 +1441,25 @@ export class SimRuntime {
             )
               return false;
             const s = v.path.sample(Math.min(1, v.progress));
-            return Math.hypot(nxt.x - s.x, nxt.y - s.y) < 34;
+            const dNext = Math.hypot(nxt.x - s.x, nxt.y - s.y);
+            if (curArm && (b.bikeStall ?? 0) >= 1.5) return false;
+            if (curArm && (v.stallTimer ?? 0) >= 2.0) return dNext < 14;
+            if (
+              curArm &&
+              dNext > 22 &&
+              dNext >= Math.hypot(cur.x - s.x, cur.y - s.y)
+            )
+              return false;
+            const minGap = !curArm ? 54 : (v.stallTimer ?? 0) >= 0.3 ? 12 : 34;
+            return dNext < minGap;
           });
           const tramInWay = this.tramAabbs("full").some((t) => {
-            const pad = 18;
+            const moving =
+              (t.id === "tram-EW" && this.tramMoving.ew) ||
+              (t.id === "tram-WE" && this.tramMoving.we) ||
+              (t.id === "tram-NS" && this.tramMoving.ns) ||
+              (t.id === "tram-SN" && this.tramMoving.sn);
+            const pad = moving ? 18 : 2;
             return (
               nxt.x >= t.box.x - pad &&
               nxt.x <= t.box.x + t.box.w + pad &&
@@ -1181,8 +1467,12 @@ export class SimRuntime {
               nxt.y <= t.box.y + t.box.h + pad
             );
           });
-          if (carInWay || tramInWay) return;
+          if (carInWay || tramInWay) {
+            b.bikeStall = (b.bikeStall ?? 0) + dt * this.speed;
+            return;
+          }
         }
+        b.bikeStall = 0;
         b.progress = nextProg;
         b.crossingArm = nextArm;
         poseTram(b.node, nxt.x, nxt.y, nxt.angle);
@@ -1195,6 +1485,7 @@ export class SimRuntime {
     // Faza 1: zaproponuj progress (kolejność: dalej na trasie najpierw — liderzy)
     const order = [...this.vehicles].sort((a, b) => b.progress - a.progress);
     const proposed = new Map<string, number>();
+    let queuedCount = 0;
     for (const v of order) {
       if (v.spawnHold > 0) {
         v.spawnHold -= dt * this.speed;
@@ -1226,13 +1517,14 @@ export class SimRuntime {
           }
         }
       }
-      const sig = resolveSignal(this.dfa, this.stateIndex, v.role);
-      const canDrive = isSignalGreen(sig);
+      const sig = this.resolveEffectiveSignal(v.role);
+      const uncontrolled = isSignalUncontrolled(sig);
+      const canDrive = isSignalGreen(sig) || uncontrolled;
       const stopAt = v.stopProgress;
       // progress = ułamek długości trasy → ta sama speedPx, różny czas przejazdu
       const step = (v.speedPx / Math.max(v.path.length, 1)) * dt * this.speed;
       let next = v.progress;
-      const lookProg = Math.min(1, v.progress + step * 4);
+      const lookProg = Math.min(1, v.progress + step * 5.5);
       const lookPose = v.path.sample(lookProg);
       const nowPose = v.path.sample(Math.min(1, v.progress));
       const carBox = aabbFromCenter(
@@ -1258,10 +1550,10 @@ export class SimRuntime {
       );
       const fx = Math.cos(nowPose.angle);
       const inWeTrackNow =
-        Math.abs(nowPose.y - L.cy) < 22.5 &&
+        Math.abs(nowPose.y - L.cy) < 12 &&
         Math.hypot(nowPose.x - L.cx, nowPose.y - L.cy) < L.ringOuter + 20;
       const inNsTrackNow =
-        Math.abs(nowPose.x - L.cx) < 22.5 &&
+        Math.abs(nowPose.x - L.cx) < 12 &&
         Math.hypot(nowPose.x - L.cx, nowPose.y - L.cy) < L.ringOuter + 20;
       const carOnArm =
         Math.hypot(nowPose.x - L.cx, nowPose.y - L.cy) > L.ringOuter - 15;
@@ -1278,6 +1570,9 @@ export class SimRuntime {
         ((fx < -0.2 && nowPose.x < RAIL_X + RAIL_STOP + 15) ||
           (fx > 0.2 && nowPose.x > RAIL_X - RAIL_STOP - 15));
 
+      const aheadPose = v.path.sample(
+        Math.min(1, v.progress + Math.max(step * 18, 0.022)),
+      );
       const wouldHitTram =
         tramBlocking &&
         !inWeTrackNow &&
@@ -1289,7 +1584,18 @@ export class SimRuntime {
             return false;
           if (parallelNsArm && (tb.id === "tram-NS" || tb.id === "tram-SN"))
             return false;
-          return aabbOverlap(carBox, tb.box) || aabbOverlap(nowBox, tb.box);
+          const aheadTramBox = aabbFromCenter(
+            aheadPose.x,
+            aheadPose.y,
+            v.isBus ? 13 : 12,
+            v.isBus ? 26 : 22,
+            aheadPose.angle - Math.PI / 2,
+          );
+          return (
+            aabbOverlap(nowBox, tb.box) ||
+            aabbOverlap(carBox, tb.box) ||
+            aabbOverlap(aheadTramBox, tb.box)
+          );
         });
       const trainHit = this.trainAabb();
       const wouldHitTrain =
@@ -1310,16 +1616,18 @@ export class SimRuntime {
             aabbOverlap(lookBox, b.box) ||
             aabbOverlap(carBox, b.box),
         );
-      const aheadPose = v.path.sample(Math.min(1, v.progress + step * 10));
-      const wouldHitPed = this.pedAabbs().some(
-        (pb) =>
+      const fyNow = Math.sin(nowPose.angle);
+      const wouldHitPed = this.pedAabbs().some((pb) => {
+        const px = pb.box.x + pb.box.w / 2;
+        const py = pb.box.y + pb.box.h / 2;
+        const pedAhead = (px - nowPose.x) * fx + (py - nowPose.y) * fyNow;
+        if (pedAhead < -10) return false;
+        return (
           aabbOverlap(nowBox, pb.box) ||
           aabbOverlap(lookBox, pb.box) ||
-          Math.hypot(
-            aheadPose.x - (pb.box.x + pb.box.w / 2),
-            aheadPose.y - (pb.box.y + pb.box.h / 2),
-          ) < 26,
-      );
+          Math.hypot(aheadPose.x - px, aheadPose.y - py) < 30
+        );
+      });
       // Korytarz torowy: zatrzymaj auto PRZED wejściem na torowisko na pierścieniu, jeśli nadjeżdża tramwaj.
       // Jeśli auto już jest na torowisku (inWeTrackNow / inNsTrackNow) — ewakuuj (tramwaj poczeka w carBlockingTram).
       const ewX = this.tramMapX(this.tramEW);
@@ -1331,7 +1639,11 @@ export class SimRuntime {
       const nsActive = nsY > 7 && nsY < L.height - 7;
       const snActive = snY > 7 && snY < L.height - 7;
       let tramCorridor = false;
-      if (v.progress > stopAt + 0.035 && v.progress < 0.78) {
+      if (
+        v.progress >
+          (L.kind === "crossroads" ? stopAt - 0.02 : stopAt + 0.035) &&
+        v.progress < 0.78
+      ) {
         for (
           let t = v.progress + 0.008;
           t <= Math.min(1, v.progress + 0.06);
@@ -1340,17 +1652,35 @@ export class SimRuntime {
           const p = v.path.sample(t);
           if (Math.hypot(p.x - L.cx, p.y - L.cy) > L.ringOuter + 8) continue;
           const trackHalf = L.kind === "crossroads" ? 26 : 21.5;
-          if (!inWeTrackNow && Math.abs(p.y - L.cy) < trackHalf) {
-            const ewNear = ewActive && p.x - ewX > -48 && p.x - ewX < 120;
-            const weNear = weActive && weX - p.x > -48 && weX - p.x < 120;
+          if (!inWeTrackNow && Math.abs(p.y - L.cy) < trackHalf + 18) {
+            const maxAhead = L.kind === "crossroads" ? 250 : 180;
+            const ewNear =
+              this.tramMoving.ew &&
+              ewActive &&
+              p.x - ewX > -55 &&
+              p.x - ewX < maxAhead;
+            const weNear =
+              this.tramMoving.we &&
+              weActive &&
+              weX - p.x > -55 &&
+              weX - p.x < maxAhead;
             if (ewNear || weNear) {
               tramCorridor = true;
               break;
             }
           }
-          if (!inNsTrackNow && Math.abs(p.x - L.cx) < 21.5) {
-            const nsNear = nsActive && p.y - nsY > -42 && p.y - nsY < 105;
-            const snNear = snActive && snY - p.y > -42 && snY - p.y < 105;
+          if (!inNsTrackNow && Math.abs(p.x - L.cx) < trackHalf + 18) {
+            const maxAheadNs = L.kind === "crossroads" ? 220 : 165;
+            const nsNear =
+              this.tramMoving.ns &&
+              nsActive &&
+              p.y - nsY > -50 &&
+              p.y - nsY < maxAheadNs;
+            const snNear =
+              this.tramMoving.sn &&
+              snActive &&
+              snY - p.y > -50 &&
+              snY - p.y < maxAheadNs;
             if (nsNear || snNear) {
               tramCorridor = true;
               break;
@@ -1361,9 +1691,16 @@ export class SimRuntime {
       const railBlock = this.railBlocksVehicle(v);
       const railYellowBox = this.railCrossingBlockedAhead(v);
       const leftTurnYieldBlock = this.leftTurnMustYield(v);
+      const uncontrolledYieldBlock = uncontrolled
+        ? this.uncontrolledMustYield(v)
+        : false;
       // Za linią stop → już na wlocie/pierścieniu: czerwone wlotu nie obowiązuje
       const pastStop = v.progress > stopAt + 0.02;
       const onRing = pastStop && v.progress < 0.78;
+      const inJunctionBox =
+        L.kind === "crossroads" &&
+        v.progress > stopAt + 0.005 &&
+        v.progress < 0.56;
       const followGap = onRing ? 40 : 42;
       let followScale = 1;
       const wouldHitCar = this.vehicles.some((o) => {
@@ -1387,6 +1724,11 @@ export class SimRuntime {
           (nowPose.x - os.x) * Math.cos(os.angle) +
           (nowPose.y - os.y) * Math.sin(os.angle);
         const relLead = ahead - oAhead;
+        const sameRoute = o.entry === v.entry && o.exit === v.exit;
+        if (sameRoute) {
+          if (v.progress < oProg && dist < 52) return true;
+          return false;
+        }
         const shouldYieldToO =
           relLead > 1 || (Math.abs(relLead) <= 1 && v.id < o.id);
         const side = Math.abs(
@@ -1401,10 +1743,15 @@ export class SimRuntime {
           return shouldYieldToO;
         }
         if (relLead < -2 || ahead < -2) return false;
-        if (side > (onRing ? 28 : 20)) return false;
+        if (side > (onRing || inJunctionBox ? 32 : 20)) return false;
         if (
           (aabbOverlap(lookBox, oBox) || aabbOverlap(carBox, oBox)) &&
-          shouldYieldToO
+          (shouldYieldToO ||
+            (!sameRoute &&
+              o.entry !== v.entry &&
+              ahead > 14 &&
+              side < 14 &&
+              (o.stallTimer ?? 0) >= 0.2))
         )
           return true;
         if (
@@ -1446,7 +1793,18 @@ export class SimRuntime {
         }
         return false;
       });
-      const pedBlock = this.pedBlocksVehicle(v) || this.bikeBlocksVehicle(v);
+      const pedBlock = this.pedBlocksVehicle(v);
+      const wouldHitBike = this.bikeAabbs().some((bb) => {
+        if (bb.crossingArm == null) return false;
+        if (aabbOverlap(nowBox, bb.box) || aabbOverlap(lookBox, bb.box))
+          return true;
+        const bikeAhead = (bb.x - nowPose.x) * fx + (bb.y - nowPose.y) * fyNow;
+        if (bikeAhead < -16) return false;
+        return (
+          Math.hypot(aheadPose.x - bb.x, aheadPose.y - bb.y) < 34 ||
+          Math.hypot(nowPose.x - bb.x, nowPose.y - bb.y) < 34
+        );
+      });
       const busMergeBlock =
         v.isBus &&
         v.busDwelled &&
@@ -1466,28 +1824,60 @@ export class SimRuntime {
         wouldHitTrain ||
         wouldHitBarrier ||
         wouldHitPed ||
+        wouldHitBike ||
         tramCorridor ||
         railBlock ||
         railYellowBox ||
         leftTurnYieldBlock ||
-        pedBlock ||
         busMergeBlock ||
         wouldHitCar;
 
       if (!hardBlock) {
         const moveStep = step * followScale;
-        if (!canDrive && !pastStop) {
+        if ((!canDrive && !pastStop) || uncontrolledYieldBlock || pedBlock) {
           if (v.progress < stopAt - 0.004) {
             next = Math.min(stopAt, v.progress + moveStep);
           } else {
-            next = stopAt;
+            next = Math.min(stopAt, v.progress);
           }
         } else {
           next = v.progress + moveStep;
         }
       }
       next = this.clampRailGates(v, next);
+      if (
+        v.progress < 1 &&
+        next < 1 &&
+        Math.abs(next - v.progress) < step * 0.15
+      ) {
+        this.totalWaitSec += dt * this.speed;
+        queuedCount += 1;
+        this.recordHeat(nowPose.x, nowPose.y, dt * this.speed);
+        v.stallTimer = (v.stallTimer ?? 0) + dt * this.speed;
+        const reasons: string[] = [];
+        if (!canDrive && !pastStop) reasons.push(`red(${sig})`);
+        if (wouldHitTram) reasons.push("wouldHitTram");
+        if (wouldHitTrain) reasons.push("wouldHitTrain");
+        if (wouldHitBarrier) reasons.push("wouldHitBarrier");
+        if (wouldHitPed) reasons.push("wouldHitPed");
+        if (wouldHitBike) reasons.push("wouldHitBike");
+        if (tramCorridor) reasons.push("tramCorridor");
+        if (railBlock) reasons.push("railBlock");
+        if (railYellowBox) reasons.push("railYellowBox");
+        if (leftTurnYieldBlock) reasons.push("leftTurnYield");
+        if (uncontrolledYieldBlock) reasons.push("uncontrolledYield");
+        if (pedBlock) reasons.push("pedOrBikeBlock");
+        if (busMergeBlock) reasons.push("busMergeBlock");
+        if (wouldHitCar) reasons.push("wouldHitCar");
+        v.lastBlockReason = reasons.join(",") || "stopLine";
+      } else {
+        v.stallTimer = 0;
+        v.lastBlockReason = "";
+      }
       if (next >= 1) {
+        if (v.waitTimer === 0) {
+          this.completedVehicles += 1;
+        }
         v.waitTimer += dt * this.speed;
         if (v.waitTimer > 2.2) {
           // Respawn tylko gdy slot startowy wolny
@@ -1502,7 +1892,7 @@ export class SimRuntime {
           if (clear) {
             next = 0;
             v.waitTimer = 0;
-            v.spawnHold = 0.8; // krótka przerwa przed kolejnym okrążeniem
+            v.spawnHold = this.trafficProfile === "normal" ? 0.8 : 0.25;
             if (v.isBus) {
               v.busDwelled = false;
               v.busDwellLeft = v.busDwellSec ?? 1.8;
@@ -1516,6 +1906,7 @@ export class SimRuntime {
       }
       proposed.set(v.id, next);
     }
+    this.queuedVehicles = queuedCount;
 
     // Faza 2: zastosuj + pose
     this.vehicles.forEach((v) => {
@@ -1623,6 +2014,7 @@ export class SimRuntime {
   }
 
   private railThreat(): boolean {
+    if (this.nightMode) return false;
     if (this.layout.kind === "crossroads") return false;
     if (this.barriersDown) return true;
     const dist = Math.abs(this.trainY() - this.layout.cy);
@@ -1652,6 +2044,189 @@ export class SimRuntime {
   }
 
   /**
+   * Zasady pierwszeństwa przy wyłączonej sygnalizacji / żółtym migającym:
+   * - Rondo: wjeżdżający ustępuje pojazdom będącym już na tarczy ronda.
+   * - Skrzyżowanie: reguła prawej ręki (ustąpienie nadjeżdżającym z prawej).
+   */
+  private uncontrolledMustYield(v: VehicleActor): boolean {
+    if (
+      v.progress < v.stopProgress - 0.025 ||
+      v.progress > v.stopProgress + 0.002
+    ) {
+      return false;
+    }
+    if (this.pedOnArmZebra(v.entry)) return true;
+
+    if (this.layout.kind !== "crossroads") {
+      if (this.bikes.some((b) => b.crossingArm === v.entry)) return true;
+      const entryPose = v.path.sample(Math.min(1, v.stopProgress + 0.05));
+      const maxRingDist = (v.stallTimer ?? 0) > 10.0 ? 68 : 115;
+      const ringConflict = this.vehicles.some((o) => {
+        if (o.id === v.id || o.spawnHold > 0) return false;
+        if (o.progress <= o.stopProgress + 0.02 || o.progress >= 0.78)
+          return false;
+        const os = o.path.sample(Math.min(1, o.progress));
+        const dx = entryPose.x - os.x;
+        const dy = entryPose.y - os.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > maxRingDist) return false;
+        const ox = Math.cos(os.angle);
+        const oy = Math.sin(os.angle);
+        return dx * ox + dy * oy > -15;
+      });
+      if (ringConflict) return true;
+
+      return this.tramAabbs("full").some((tb) => {
+        const tx = tb.box.x + tb.box.w / 2;
+        const ty = tb.box.y + tb.box.h / 2;
+        return Math.hypot(tx - entryPose.x, ty - entryPose.y) < 105;
+      });
+    }
+
+    if (this.tramEWNode) {
+      const ewX = this.tramMapX(this.tramEW);
+      const weX = this.tramMapX(this.tramWE);
+      const cx = this.layout.cx;
+      if (
+        (this.tramMoving.ew && ewX > cx - 260 && ewX < cx + 110) ||
+        (this.tramMoving.we && weX < cx + 260 && weX > cx - 110)
+      ) {
+        return true;
+      }
+    }
+
+    const rightOfEntry: Record<Cardinal, Cardinal> = {
+      south: "east",
+      north: "west",
+      west: "south",
+      east: "north",
+    };
+    const rightEntry = rightOfEntry[v.entry];
+    const insideFromRight = this.vehicles.some(
+      (o) =>
+        o.entry === rightEntry &&
+        o.spawnHold <= 0 &&
+        o.progress > o.stopProgress + 0.01 &&
+        o.progress < 0.52,
+    );
+    if (insideFromRight) return true;
+    if (v.progress > v.stopProgress + 0.01) {
+      return false;
+    }
+    const anyInJunction = this.vehicles.some(
+      (o) =>
+        o.id !== v.id &&
+        o.spawnHold <= 0 &&
+        o.progress > o.stopProgress + 0.01 &&
+        o.progress < 0.54,
+    );
+    if (anyInJunction) return true;
+    if ((v.stallTimer ?? 0) > 4.0) {
+      const otherOlder = this.vehicles.some(
+        (o) =>
+          o.entry !== v.entry &&
+          o.spawnHold <= 0 &&
+          o.progress >= o.stopProgress - 0.05 &&
+          o.progress <= o.stopProgress + 0.02 &&
+          ((o.stallTimer ?? 0) > (v.stallTimer ?? 0) + 0.05 ||
+            (Math.abs((o.stallTimer ?? 0) - (v.stallTimer ?? 0)) <= 0.05 &&
+              o.entry < v.entry)),
+      );
+      if (!otherOlder) return false;
+    }
+
+    const dirs: Cardinal[] = ["north", "east", "south", "west"];
+    const allFourWaiting = dirs.every((d) =>
+      this.vehicles.some(
+        (x) =>
+          x.entry === d &&
+          x.spawnHold <= 0 &&
+          x.progress >= x.stopProgress - 0.12 &&
+          x.progress <= x.stopProgress + 0.03,
+      ),
+    );
+    if (allFourWaiting && v.entry === "north") return false;
+
+    return this.vehicles.some((o) => {
+      if (o.entry !== rightEntry || o.spawnHold > 0) return false;
+      if (o.progress < o.stopProgress - 0.09 || o.progress >= 0.52)
+        return false;
+      // Nie czekaj w nieskończoność na auto z prawej, które samo stoi przed linią stop
+      if (o.progress <= o.stopProgress + 0.01 && (o.stallTimer ?? 0) > 1.5)
+        return false;
+      return true;
+    });
+  }
+
+  private recordHeat(x: number, y: number, dtSec: number) {
+    if (!this.heatGrid || this.heatCols <= 0 || this.heatRows <= 0) return;
+    const col = Math.floor(x / SimRuntime.HEAT_CELL);
+    const row = Math.floor(y / SimRuntime.HEAT_CELL);
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const c = col + dx;
+        const r = row + dy;
+        if (c < 0 || c >= this.heatCols || r < 0 || r >= this.heatRows)
+          continue;
+        const weight = dx === 0 && dy === 0 ? 1.0 : 0.35;
+        this.heatGrid[r * this.heatCols + c] += dtSec * weight;
+      }
+    }
+    this.heatDirty = true;
+  }
+
+  private renderHeatmap() {
+    if (typeof document === "undefined" || !this.heatGrid) return;
+    if (!this.heatCanvas) {
+      this.heatCanvas = document.createElement("canvas");
+    }
+    const w = this.heatCols;
+    const h = this.heatRows;
+    if (this.heatCanvas.width !== w || this.heatCanvas.height !== h) {
+      this.heatCanvas.width = w;
+      this.heatCanvas.height = h;
+    }
+    const ctx = this.heatCanvas.getContext("2d");
+    if (!ctx) return;
+    const img = ctx.createImageData(w, h);
+    let maxVal = 0;
+    for (let i = 0; i < this.heatGrid.length; i++) {
+      if (this.heatGrid[i] > maxVal) maxVal = this.heatGrid[i];
+    }
+    if (maxVal < 0.05) {
+      ctx.clearRect(0, 0, w, h);
+      this.stageApp.setHeatmapImage(this.heatCanvas);
+      return;
+    }
+    const normMax = Math.max(maxVal, 3.0);
+    for (let i = 0; i < this.heatGrid.length; i++) {
+      const v = Math.min(1, this.heatGrid[i] / normMax);
+      if (v < 0.04) continue;
+      let r = 250;
+      let g = 204;
+      let b = 21;
+      if (v > 0.5) {
+        const t = (v - 0.5) * 2;
+        r = Math.round(249 + (239 - 249) * t);
+        g = Math.round(115 + (68 - 115) * t);
+        b = Math.round(22 + (68 - 22) * t);
+      } else {
+        const t = v * 2;
+        r = Math.round(250 + (249 - 250) * t);
+        g = Math.round(204 + (115 - 204) * t);
+        b = Math.round(21 + (22 - 21) * t);
+      }
+      const p = i * 4;
+      img.data[p] = r;
+      img.data[p + 1] = g;
+      img.data[p + 2] = b;
+      img.data[p + 3] = Math.round(Math.min(200, 40 + v * 160));
+    }
+    ctx.putImageData(img, 0, 0);
+    this.stageApp.setHeatmapImage(this.heatCanvas);
+  }
+
+  /**
    * Kolizyjny lewoskręt na skrzyżowaniu dwufazowym:
    * Pojazd skręcający w lewo wjeżdża za linię stop i ustępuje pierwszeństwa
    * pojazdom jadącym z naprzeciwka (prosto/w prawo) oraz tramwajom W–E.
@@ -1665,6 +2240,7 @@ export class SimRuntime {
       (en === "south" && ex === "west");
     if (!isLeft(v.entry, v.exit)) return false;
     if (v.progress < 0.41 || v.progress >= 0.47) return false;
+    if ((v.stallTimer ?? 0) > 2.5) return false;
 
     const opp: Record<Cardinal, Cardinal> = {
       west: "east",
@@ -1676,15 +2252,25 @@ export class SimRuntime {
     const oncoming = this.vehicles.some((o) => {
       if (o.entry !== oppEntry || isLeft(o.entry, o.exit)) return false;
       if (o.progress >= 0.62) return false;
-      const canOppDrive = isSignalGreen(
-        resolveSignal(this.dfa, this.stateIndex, o.role),
-      );
+      const oppSig = this.resolveEffectiveSignal(o.role);
+      const canOppDrive = isSignalGreen(oppSig) || isSignalUncontrolled(oppSig);
       if (!canOppDrive && o.progress <= o.stopProgress + 0.01) return false;
+      if (
+        isSignalUncontrolled(oppSig) &&
+        o.progress <= o.stopProgress + 0.01 &&
+        (o.stallTimer ?? 0) > 1.5
+      )
+        return false;
       return o.progress > o.stopProgress - 0.14;
     });
     if (oncoming) return true;
 
-    if ((v.entry === "west" || v.entry === "east") && this.tramEWNode) {
+    if (
+      (v.entry === "west" ||
+        v.entry === "east" ||
+        isSignalUncontrolled(this.resolveEffectiveSignal("TRAM_WE"))) &&
+      this.tramEWNode
+    ) {
       const ewX = this.tramMapX(this.tramEW);
       const weX = this.tramMapX(this.tramWE);
       if (
@@ -1702,7 +2288,7 @@ export class SimRuntime {
    * Zakaz wjazdu na przejazd, jeżeli za przejazdem w tym samym pasie nie ma wolnego miejsca.
    */
   private railCrossingBlockedAhead(v: VehicleActor): boolean {
-    if (this.layout.kind === "crossroads") return false;
+    if (this.nightMode || this.layout.kind === "crossroads") return false;
     const L = this.layout;
     const hw = L.arms[0].halfWidth;
     const now = v.path.sample(Math.min(1, v.progress));
@@ -1713,8 +2299,8 @@ export class SimRuntime {
     // Jeśli pojazd już wjechał na przejazd — ewakuuj, nie zatrzymuj go na torach!
     if (now.x > westStop - 12 && now.x < eastStop + 12) return false;
 
-    // →W (zjazd na zachód): zatrzymaj tuż przed wschodnią linią stop PKP (nie 75px przed nią)
-    if (fx < -0.2 && now.x >= eastStop + 12 && now.x <= eastStop + 32) {
+    // →W (zjazd na zachód): zatrzymaj przed wschodnią linią stop PKP
+    if (fx < -0.2 && now.x >= eastStop + 6 && now.x <= eastStop + 48) {
       const exitBlocked = this.vehicles.some((o) => {
         if (o.id === v.id) return false;
         const os = o.path.sample(Math.min(1, o.progress));
@@ -1723,14 +2309,14 @@ export class SimRuntime {
           ofy < -0.2 &&
           Math.abs(os.y - now.y) < 14 && // ten sam pas ruchu
           os.x <= westStop + 20 &&
-          os.x >= westStop - 75
+          os.x >= westStop - 115
         );
       });
       if (exitBlocked) return true;
     }
 
-    // →E (wjazd od zachodu): zatrzymaj tuż przed zachodnią linią stop PKP
-    if (fx > 0.2 && now.x <= westStop - 12 && now.x >= westStop - 32) {
+    // →E (wjazd od zachodu): zatrzymaj przed zachodnią linią stop PKP
+    if (fx > 0.2 && now.x <= westStop - 6 && now.x >= westStop - 48) {
       const exitBlocked = this.vehicles.some((o) => {
         if (o.id === v.id) return false;
         const os = o.path.sample(Math.min(1, o.progress));
@@ -1739,7 +2325,7 @@ export class SimRuntime {
           ofy > 0.2 &&
           Math.abs(os.y - now.y) < 14 && // ten sam pas ruchu
           os.x >= eastStop - 20 &&
-          os.x <= eastStop + 75
+          os.x <= eastStop + 115
         );
       });
       if (exitBlocked) return true;
@@ -1791,7 +2377,7 @@ export class SimRuntime {
 
   private pedAabbs(): { id: string; box: ReturnType<typeof aabbFromCenter> }[] {
     return this.peds
-      .filter((p) => !p.done)
+      .filter((p) => !p.done && p.crossing)
       .map((p) => ({
         id: p.id,
         box: aabbFromCenter(p.x, p.y, 8, 8, 0),
@@ -1851,24 +2437,10 @@ export class SimRuntime {
   }
 
   private pedBlocksVehicle(v: VehicleActor): boolean {
-    // Piesi blokują przed stopem / na zjeździe (na klasycznym skrzyżowaniu zebra jest tuż za tarczą ~0.50)
-    const beforeStop = v.progress <= v.stopProgress + 0.02;
-    const exitStart = this.layout.kind === "crossroads" ? 0.48 : 0.68;
-    const nearExit = v.progress >= exitStart && v.progress <= 0.85;
-    if (beforeStop && this.pedOnArmZebra(v.entry)) return true;
-    if (nearExit && this.pedOnArmZebra(v.exit)) return true;
-    return false;
-  }
-
-  private bikeBlocksVehicle(v: VehicleActor): boolean {
-    if (this.bikes.length === 0) return false;
-    const beforeStop = v.progress <= v.stopProgress + 0.02;
-    const nearExit = v.progress >= 0.7;
-    if (beforeStop && this.bikes.some((b) => b.crossingArm === v.entry))
-      return true;
-    if (nearExit && this.bikes.some((b) => b.crossingArm === v.exit))
-      return true;
-    return false;
+    const beforeStop =
+      v.progress >= v.stopProgress - 0.025 &&
+      v.progress <= v.stopProgress + 0.015;
+    return beforeStop && this.pedOnArmZebra(v.entry);
   }
 
   private bikeAabbs(): {
@@ -1877,6 +2449,8 @@ export class SimRuntime {
     x: number;
     y: number;
     angle: number;
+    crossingArm: Cardinal | null;
+    bikeStall: number;
   }[] {
     return this.bikes
       .filter((b) => b.spawnHold <= 0 && b.progress < 1)
@@ -1887,6 +2461,8 @@ export class SimRuntime {
           x: s.x,
           y: s.y,
           angle: s.angle,
+          crossingArm: b.crossingArm,
+          bikeStall: b.bikeStall ?? 0,
           box: aabbFromCenter(s.x, s.y, 12, 7, s.angle),
         };
       });
@@ -1903,7 +2479,7 @@ export class SimRuntime {
       angle: number;
     };
     const cars: Hit[] = this.vehicles
-      .filter((v) => v.spawnHold <= 0)
+      .filter((v) => v.spawnHold <= 0 && v.progress > 0.01 && v.progress < 0.98)
       .map((v) => {
         const s = v.path.sample(Math.min(1, v.progress));
         return {
@@ -2021,8 +2597,20 @@ export class SimRuntime {
       angle: 0,
     }));
     for (const ped of peds) {
-      for (const c of cars) reportPair(c, ped);
-      for (const t of tramsFull) reportPair(t, ped);
+      for (const c of cars) {
+        const v = this.vehicles.find((vv) => vv.id === c.id);
+        if (v && (v.stallTimer ?? 0) >= 1.5) continue;
+        reportPair(c, ped);
+      }
+      for (const t of tramsFull) {
+        const moving =
+          (t.id === "tram-EW" && this.tramMoving.ew) ||
+          (t.id === "tram-WE" && this.tramMoving.we) ||
+          (t.id === "tram-NS" && this.tramMoving.ns) ||
+          (t.id === "tram-SN" && this.tramMoving.sn);
+        if (!moving) continue;
+        reportPair(t, ped);
+      }
       if (train)
         reportPair(ped, { ...train, x: RAIL_X, y: this.trainY(), angle: 0 });
       for (const bar of this.barrierAabbs()) {
@@ -2038,11 +2626,18 @@ export class SimRuntime {
     const bikes = this.bikeAabbs();
     for (let i = 0; i < bikes.length; i++) {
       const bk = bikes[i];
-      for (const c of cars) reportPair(c, bk);
+      for (const c of cars) {
+        const v = this.vehicles.find((vv) => vv.id === c.id);
+        if (v && (v.stallTimer ?? 0) >= 1.5) continue;
+        reportPair(c, bk);
+      }
       for (const t of tramsFull) reportPair(t, bk);
       if (train)
         reportPair(bk, { ...train, x: RAIL_X, y: this.trainY(), angle: 0 });
-      for (const ped of peds) reportPair(bk, ped);
+      for (const ped of peds) {
+        if (bk.bikeStall >= 1.5) continue;
+        reportPair(bk, ped);
+      }
       for (let j = i + 1; j < bikes.length; j++) reportPair(bk, bikes[j]);
     }
 
@@ -2063,17 +2658,20 @@ export class SimRuntime {
   }
 
   private syncSignals() {
+    const blinkOn = Math.floor(this.blinkPhase * 2) % 2 === 0;
     this.layout.signals.forEach((spec) => {
       const node = this.stageApp.signalNodes.get(spec.id);
       if (!node) return;
-      const state = resolveSignal(this.dfa, this.stateIndex, spec.role);
-      node.setSignalState(state);
-      const sec = signalCountdownSec(
-        this.dfa,
-        this.stateIndex,
-        this.stateRemaining,
-        spec.role,
-      );
+      const state = this.resolveEffectiveSignal(spec.role);
+      node.setSignalState(state, blinkOn);
+      const sec = this.nightMode
+        ? 0
+        : signalCountdownSec(
+            this.dfa,
+            this.stateIndex,
+            this.stateRemaining,
+            spec.role,
+          );
       node.setCountdown(sec > 0.05 ? sec : 0);
     });
     this.stageApp.layers.signals.batchDraw();
@@ -2112,7 +2710,7 @@ export class SimRuntime {
     }
     // Active signal highlight
     L.signals.forEach((spec) => {
-      const state = resolveSignal(this.dfa, this.stateIndex, spec.role);
+      const state = this.resolveEffectiveSignal(spec.role);
       if (!isSignalGreen(state)) return;
       dbg.add(
         new Konva.Circle({
@@ -2250,6 +2848,25 @@ export class SimRuntime {
     dbg.batchDraw();
   }
 
+  getStuckVehicles(minSec = 4) {
+    return this.vehicles
+      .filter((v) => (v.stallTimer ?? 0) >= minSec && v.progress < 1)
+      .map((v) => {
+        const p = v.path.sample(Math.min(1, v.progress));
+        return {
+          id: v.id,
+          entry: v.entry,
+          exit: v.exit,
+          progress: Number(v.progress.toFixed(3)),
+          stopProgress: Number(v.stopProgress.toFixed(3)),
+          stallSec: Number((v.stallTimer ?? 0).toFixed(1)),
+          reason: v.lastBlockReason || "",
+          x: Math.round(p.x),
+          y: Math.round(p.y),
+        };
+      });
+  }
+
   private buildHud(): SimHud {
     const st = this.dfa?.states?.[this.stateIndex];
     const chips: SimHud["chips"] = [];
@@ -2288,19 +2905,21 @@ export class SimRuntime {
       Object.entries(st.outputs)
         .sort((a, b) => order(a[0]) - order(b[0]))
         .forEach(([name, sig]) => {
+          const effSig = this.nightMode ? "YELLOW_FLASHING" : sig;
           const roleGuess = roleOf(name);
-          const countdown = roleGuess
-            ? signalCountdownSec(
-                this.dfa,
-                this.stateIndex,
-                this.stateRemaining,
-                roleGuess,
-              )
-            : undefined;
+          const countdown =
+            !this.nightMode && roleGuess
+              ? signalCountdownSec(
+                  this.dfa,
+                  this.stateIndex,
+                  this.stateRemaining,
+                  roleGuess,
+                )
+              : undefined;
           chips.push({
             name,
-            label: labelForSignal(sig),
-            cls: chipClass(sig),
+            label: labelForSignal(effSig),
+            cls: chipClass(effSig),
             countdown: countdown && countdown > 0.05 ? countdown : undefined,
           });
         });
@@ -2309,21 +2928,46 @@ export class SimRuntime {
     if (this.layout.kind !== "crossroads") {
       chips.push({
         name: "PKP_Przejazd",
-        label: this.railHudStop ? "CZERW." : "ZIEL.",
-        cls: this.railHudStop ? "red" : "green",
+        label: this.nightMode ? "WYŁ." : this.railHudStop ? "CZERW." : "ZIEL.",
+        cls: this.nightMode ? "off" : this.railHudStop ? "red" : "green",
         countdown:
-          this.railHudCountdown > 0.05 ? this.railHudCountdown : undefined,
+          !this.nightMode && this.railHudCountdown > 0.05
+            ? this.railHudCountdown
+            : undefined,
       });
     }
+    const throughput =
+      this.simTimeSec > 1
+        ? ((this.completedVehicles / this.simTimeSec) * 60).toFixed(1)
+        : "0.0";
+    const avgWait =
+      this.completedVehicles > 0
+        ? (this.totalWaitSec / this.completedVehicles).toFixed(1)
+        : this.vehicles.length > 0
+          ? (this.totalWaitSec / this.vehicles.length).toFixed(1)
+          : "0.0";
     return {
-      stateId: st?.id || `q${this.stateIndex}`,
-      stepLabel: `${this.stateIndex + 1} / ${this.dfa?.states.length || 0}`,
-      timeLeft: `${Math.max(0, this.stateRemaining).toFixed(1)} s`,
+      stateId: this.nightMode ? "NOC" : st?.id || `q${this.stateIndex}`,
+      stepLabel: this.nightMode
+        ? "Żółte migające"
+        : `${this.stateIndex + 1} / ${this.dfa?.states.length || 0}`,
+      timeLeft: this.nightMode
+        ? "∞"
+        : `${Math.max(0, this.stateRemaining).toFixed(1)} s`,
       cycles: String(this.cycles),
-      progress:
-        this.stateTotal > 0 ? 1 - this.stateRemaining / this.stateTotal : 0,
+      progress: this.nightMode
+        ? 0
+        : this.stateTotal > 0
+          ? 1 - this.stateRemaining / this.stateTotal
+          : 0,
       chips,
       collisions: this.collisionMsgs,
+      metrics: {
+        completed: this.completedVehicles,
+        throughputPerMin: throughput,
+        avgWaitSec: `${avgWait} s`,
+        queued: this.queuedVehicles,
+      },
     };
   }
 }

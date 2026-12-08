@@ -1,6 +1,6 @@
 import "./style.css";
 import { StageApp } from "./sim/StageApp";
-import { SimRuntime } from "./sim/SimRuntime";
+import { SimRuntime, type TrafficProfile } from "./sim/SimRuntime";
 import { AUTORSKIE } from "./sim/layouts/autorskieRondo";
 import { DWUFAZOWE } from "./sim/layouts/skrzyzowanieDwufazowe";
 import { compileCode, fetchExamples } from "./api/compileClient";
@@ -78,6 +78,15 @@ const restartBtn = document.getElementById(
 const toggleDebugBtn = document.getElementById(
   "toggleDebugBtn",
 ) as HTMLButtonElement | null;
+const toggleNightBtn = document.getElementById(
+  "toggleNightBtn",
+) as HTMLButtonElement | null;
+const toggleHeatmapBtn = document.getElementById(
+  "toggleHeatmapBtn",
+) as HTMLButtonElement | null;
+const trafficProfileSelect = document.getElementById(
+  "trafficProfileSelect",
+) as HTMLSelectElement | null;
 const simSpeedSelect = document.getElementById("simSpeed") as HTMLSelectElement;
 const activeIntersectionName = document.getElementById(
   "activeIntersectionName",
@@ -86,9 +95,14 @@ const stateIdDisplay = document.getElementById("stateIdDisplay")!;
 const stepProgressDisplay = document.getElementById("stepProgressDisplay")!;
 const stateTimeDisplay = document.getElementById("stateTimeDisplay")!;
 const cycleCountDisplay = document.getElementById("cycleCountDisplay")!;
+const throughputDisplay = document.getElementById("throughputDisplay");
+const avgWaitDisplay = document.getElementById("avgWaitDisplay");
+const completedDisplay = document.getElementById("completedDisplay");
+const queuedDisplay = document.getElementById("queuedDisplay");
 const stateProgressBar = document.getElementById("stateProgressBar")!;
 const signalsGrid = document.getElementById("signalsGrid")!;
 const collisionAlertBanner = document.getElementById("collisionAlertBanner")!;
+const collisionAlertBadge = document.getElementById("collisionAlertBadge");
 const collisionAlertText = document.getElementById("collisionAlertText")!;
 
 // Obsługa zakładek inspektora
@@ -455,6 +469,8 @@ async function doCompile() {
       stepBtn.disabled = false;
       if (restartBtn) restartBtn.disabled = false;
       if (toggleDebugBtn) toggleDebugBtn.disabled = false;
+      if (toggleNightBtn) toggleNightBtn.disabled = false;
+      if (toggleHeatmapBtn) toggleHeatmapBtn.disabled = false;
 
       activeIntersectionName.textContent = result.dfa.name;
       const targetLayout = result.dfa.name.toLowerCase().includes("dwufazowe")
@@ -476,6 +492,9 @@ async function doCompile() {
       updateEditorMetrics();
       setBadge("error", "VALID: NO");
       collisionAlertBanner.classList.remove("hidden");
+      if (collisionAlertBadge)
+        collisionAlertBadge.textContent =
+          "KONFLIKT BEZPIECZEŃSTWA (PROGRAM .traffic)";
       collisionAlertText.textContent = `${result.error_type || "Błąd"}: ${result.error_message || "Program odrzucony przez walidator"}`;
       if (result.dfa) {
         currentDfa = result.dfa;
@@ -487,6 +506,8 @@ async function doCompile() {
         stepBtn.disabled = false;
         if (restartBtn) restartBtn.disabled = false;
         if (toggleDebugBtn) toggleDebugBtn.disabled = false;
+        if (toggleNightBtn) toggleNightBtn.disabled = false;
+        if (toggleHeatmapBtn) toggleHeatmapBtn.disabled = false;
         activeIntersectionName.textContent = `[ZAGROŻENIE] ${result.dfa.name}`;
         sim.setRunning(true);
         // Przy błędzie/kolizji włącz geometrię do inspekcji
@@ -497,6 +518,8 @@ async function doCompile() {
         stepBtn.disabled = true;
         if (restartBtn) restartBtn.disabled = true;
         if (toggleDebugBtn) toggleDebugBtn.disabled = true;
+        if (toggleNightBtn) toggleNightBtn.disabled = true;
+        if (toggleHeatmapBtn) toggleHeatmapBtn.disabled = true;
         sim.setRunning(false);
         sim.setDfa(null);
         sim.setDebug(false);
@@ -563,6 +586,28 @@ if (toggleDebugBtn) {
   });
 }
 
+if (toggleNightBtn) {
+  toggleNightBtn.addEventListener("click", () => {
+    const next = !sim.isNightMode();
+    sim.setNightMode(next);
+    toggleNightBtn.classList.toggle("active", next);
+  });
+}
+
+if (toggleHeatmapBtn) {
+  toggleHeatmapBtn.addEventListener("click", () => {
+    const next = !sim.isHeatmap();
+    sim.setHeatmap(next);
+    toggleHeatmapBtn.classList.toggle("active", next);
+  });
+}
+
+if (trafficProfileSelect) {
+  trafficProfileSelect.addEventListener("change", () => {
+    sim.setTrafficProfile(trafficProfileSelect.value as TrafficProfile);
+  });
+}
+
 downloadCodeBtn.addEventListener("click", () => {
   if (!generatedTargetCode) return;
   const blob = new Blob([generatedTargetCode], {
@@ -607,8 +652,18 @@ function paintHud() {
   const hud = sim.getHud();
   stateIdDisplay.textContent = hud.stateId;
   stepProgressDisplay.textContent = `(${hud.stepLabel})`;
-  stateTimeDisplay.textContent = `${hud.timeLeft}s`;
+  stateTimeDisplay.textContent = hud.timeLeft;
   cycleCountDisplay.textContent = hud.cycles;
+  if (throughputDisplay)
+    throughputDisplay.textContent = hud.metrics.throughputPerMin;
+  if (avgWaitDisplay) avgWaitDisplay.textContent = hud.metrics.avgWaitSec;
+  if (completedDisplay)
+    completedDisplay.textContent = String(hud.metrics.completed);
+  if (queuedDisplay) queuedDisplay.textContent = String(hud.metrics.queued);
+  const stageHostEl = document.getElementById("stageHost");
+  if (stageHostEl) {
+    stageHostEl.dataset.stuck = JSON.stringify(sim.getStuckVehicles(4));
+  }
   stateProgressBar.style.transform = `scaleX(${Math.max(0, Math.min(1, hud.progress))})`;
   const stepMatch = hud.stepLabel.match(/^(\d+)/);
   if (stepMatch) {
@@ -633,10 +688,20 @@ function paintHud() {
 
   if (hud.collisions.length) {
     collisionAlertBanner.classList.remove("hidden");
-    collisionAlertText.textContent = `Kolizja na planszy: ${hud.collisions.join(", ")}`;
+    const isValid = compilerStatusBadge.classList.contains("valid");
+    if (collisionAlertBadge) {
+      collisionAlertBadge.textContent = isValid
+        ? sim.isNightMode()
+          ? "INCYDENT RUCHOWY (TRYB NOCNY)"
+          : "INCYDENT RUCHOWY (SYMULACJA 2D)"
+        : "KONFLIKT BEZPIECZEŃSTWA (PROGRAM .traffic)";
+    }
+    collisionAlertText.textContent = isValid
+      ? `Program .traffic jest poprawny (VALID: YES), ale na planszy doszło do kolizji: ${hud.collisions.join(", ")}`
+      : `Kolizja na planszy: ${hud.collisions.join(", ")}`;
   } else if (compilerStatusBadge.classList.contains("valid")) {
     const t = collisionAlertText.textContent || "";
-    if (t.startsWith("Kolizja na planszy"))
+    if (t.startsWith("Kolizja na planszy") || t.includes("doszło do kolizji:"))
       collisionAlertBanner.classList.add("hidden");
   }
 }
@@ -651,6 +716,7 @@ function loop(now: number) {
 }
 
 void loadExamples().then(() => {
+  (window as unknown as { __sim?: SimRuntime }).__sim = sim;
   void doCompile().then(() => {
     requestAnimationFrame(loop);
   });

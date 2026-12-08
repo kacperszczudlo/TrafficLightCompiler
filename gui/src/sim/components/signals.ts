@@ -1,8 +1,16 @@
 import Konva from "konva";
 import type { SignalSpec } from "../layouts/types";
 
-function isLit(state: string, color: "red" | "yellow" | "green"): boolean {
+function isLit(
+  state: string,
+  color: "red" | "yellow" | "green",
+  blinkOn = true,
+): boolean {
   const s = (state || "RED").toUpperCase();
+  if (s === "OFF" || s === "WYLACZONE") return false;
+  if (s.includes("YELLOW_FLASHING") || s.includes("ZOLTE_MIGAJACE")) {
+    return color === "yellow" && blinkOn;
+  }
   if (color === "red") {
     return (
       s.includes("RED") ||
@@ -156,9 +164,18 @@ export function createSignalNode(spec: SignalSpec): SignalNode {
       );
     }
     g.setCountdown = attachCountdown(g, headTop - 16);
-    g.setSignalState = (state: string) => {
-      const go = isLit(state, "green");
-      const warn = isLit(state, "yellow");
+    g.setSignalState = (state: string, blinkOn = true) => {
+      const s = (state || "").toUpperCase();
+      if (s === "OFF" || s === "WYLACZONE") {
+        bar.fill("#1e293b");
+        return;
+      }
+      if (s.includes("YELLOW_FLASHING") || s.includes("ZOLTE_MIGAJACE")) {
+        bar.fill(blinkOn ? "#fbbf24" : "#1e293b");
+        return;
+      }
+      const go = isLit(state, "green", blinkOn);
+      const warn = isLit(state, "yellow", blinkOn);
       bar.fill(go ? "#22c55e" : warn ? "#fbbf24" : "#ef4444");
     };
     return g;
@@ -214,11 +231,14 @@ export function createSignalNode(spec: SignalSpec): SignalNode {
     );
     // Timer nad głowicą — zawsze w kadrze (szczególnie pedS przy dolnej krawędzi)
     g.setCountdown = attachCountdown(g, headTop - 16);
-    g.setSignalState = (state: string) => {
-      const go = isLit(state, "green");
-      red.fill(go ? "#1e293b" : "#ef4444");
+    g.setSignalState = (state: string, blinkOn = true) => {
+      const s = (state || "").toUpperCase();
+      const off = s === "OFF" || s === "WYLACZONE";
+      const go = !off && isLit(state, "green", blinkOn);
+      const stop = !off && !go && isLit(state, "red", blinkOn);
+      red.fill(stop ? "#ef4444" : "#1e293b");
       green.fill(go ? "#22c55e" : "#1e293b");
-      red.shadowBlur(go ? 0 : 8);
+      red.shadowBlur(stop ? 8 : 0);
       green.shadowBlur(go ? 8 : 0);
       red.shadowColor("#ef4444");
       green.shadowColor("#22c55e");
@@ -277,9 +297,9 @@ export function createSignalNode(spec: SignalSpec): SignalNode {
     );
   }
   g.setCountdown = attachCountdown(g, headTop - 16);
-  g.setSignalState = (state: string) => {
+  g.setSignalState = (state: string, blinkOn = true) => {
     nodes.forEach(({ c, color }) => {
-      const on = isLit(state, color);
+      const on = isLit(state, color, blinkOn);
       const lit =
         color === "red"
           ? "#ef4444"
@@ -296,6 +316,6 @@ export function createSignalNode(spec: SignalSpec): SignalNode {
 }
 
 export type SignalNode = Konva.Group & {
-  setSignalState: (s: string) => void;
+  setSignalState: (s: string, blinkOn?: boolean) => void;
   setCountdown: (sec: number | null) => void;
 };

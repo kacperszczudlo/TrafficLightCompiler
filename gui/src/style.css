@@ -959,12 +959,13 @@ body {
 
 .sim-toolbar {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   padding: 6px 12px;
   background-color: var(--bg-subtle);
   border-bottom: 1px solid var(--border-subtle);
-  gap: 12px;
+  gap: 8px 12px;
   flex-shrink: 0;
 }
 
@@ -998,13 +999,14 @@ body {
 
 .sim-transport {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
+  gap: 6px 8px;
 }
 
 .transport-group {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
 }
 
@@ -1017,6 +1019,28 @@ body {
 
 #toggleDebugBtn.active svg {
   stroke: #38bdf8;
+}
+
+#toggleNightBtn.active {
+  background-color: rgba(251, 191, 36, 0.2);
+  color: #fbbf24;
+  border-color: #fbbf24;
+  box-shadow: 0 0 8px rgba(251, 191, 36, 0.3);
+}
+
+#toggleNightBtn.active svg {
+  stroke: #fbbf24;
+}
+
+#toggleHeatmapBtn.active {
+  background-color: rgba(249, 115, 22, 0.2);
+  color: #fb923c;
+  border-color: #fb923c;
+  box-shadow: 0 0 8px rgba(249, 115, 22, 0.3);
+}
+
+#toggleHeatmapBtn.active svg {
+  stroke: #fb923c;
 }
 
 /* Segmented Speed Selector */
@@ -1055,12 +1079,12 @@ body {
 /* Playback Telemetry HUD Ribbon */
 .sim-hud-ribbon {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(95px, 1fr));
   background-color: rgba(0, 0, 0, 0.25);
   border-bottom: 1px solid var(--border-subtle);
   padding: 6px 14px;
   flex-shrink: 0;
-  gap: 12px;
+  gap: 10px;
 }
 
 .hud-cell {
@@ -1313,4 +1337,20 @@ body {
 .sig-dot.blue {
   background-color: var(--accent-blue);
   box-shadow: 0 0 5px var(--accent-blue);
+}
+
+.sig-dot.off,
+.sig-indicator.off {
+  background-color: rgba(148, 163, 184, 0.15);
+  color: #94a3b8;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+}
+.sig-dot.off {
+  background-color: #64748b;
+}
+
+.sim-profile-select {
+  height: 28px;
+  font-size: 0.75rem;
+  padding: 0 8px;
 }

@@ -89,6 +89,9 @@ export function signalCountdownSec(
 ): number {
   if (!dfa?.states?.length) return 0;
   const cur = resolveSignal(dfa, stateIndex, role);
+  if (isSignalUncontrolled(cur)) {
+    return 0;
+  }
   if (isSignalGreen(cur)) {
     return secondsUntilMatch(
       dfa,
@@ -147,10 +150,25 @@ export function isSignalGreen(sig: string): boolean {
   );
 }
 
-/** Czyste żółte / UWAGA — bez CZERWONE_ZOLTE (to przygotowanie do zielonego). */
+export function isSignalFlashingYellow(sig: string): boolean {
+  const s = (sig || "").toUpperCase();
+  return s.includes("YELLOW_FLASHING") || s.includes("ZOLTE_MIGAJACE");
+}
+
+export function isSignalOff(sig: string): boolean {
+  const s = (sig || "").toUpperCase();
+  return s === "OFF" || s === "WYLACZONE";
+}
+
+export function isSignalUncontrolled(sig: string): boolean {
+  return isSignalFlashingYellow(sig) || isSignalOff(sig);
+}
+
+/** Czyste żółte / UWAGA — bez CZERWONE_ZOLTE i bez ZOLTE_MIGAJACE. */
 export function isSignalYellow(sig: string): boolean {
   const s = (sig || "").toUpperCase();
   if (s.includes("CZERWONE_ZOLTE") || s.includes("RED_YELLOW")) return false;
+  if (isSignalFlashingYellow(s)) return false;
   return (
     s.includes("ZOLTE") ||
     s.includes("YELLOW") ||
@@ -162,6 +180,8 @@ export function isSignalYellow(sig: string): boolean {
 /** Jednolite etykiety kolorów — auta / piesi / tram / PKP (bez JAZDA/STÓJ). */
 export function labelForSignal(sig: string): string {
   const s = (sig || "").toUpperCase();
+  if (isSignalFlashingYellow(s)) return "ŻÓŁ.MIG";
+  if (isSignalOff(s)) return "WYŁ.";
   if (s.includes("CZERWONE_ZOLTE") || s.includes("RED_YELLOW")) return "CZ+Ż";
   if (isSignalGreen(sig)) return "ZIEL.";
   if (isSignalYellow(sig)) return "ŻÓŁ.";
@@ -170,6 +190,8 @@ export function labelForSignal(sig: string): string {
 
 export function chipClass(sig: string): string {
   const s = (sig || "").toUpperCase();
+  if (isSignalOff(s)) return "off";
+  if (isSignalFlashingYellow(s)) return "yellow";
   if (isSignalGreen(sig)) return "green";
   if (
     s.includes("CZERWONE_ZOLTE") ||
