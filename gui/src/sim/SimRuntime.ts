@@ -1111,7 +1111,7 @@ export class SimRuntime {
             return false;
           return (
             Math.abs(s.y - ty) < 36 &&
-            (Math.abs(s.y - ty) < 16 || (v.stallTimer ?? 0) < 1.5) &&
+            (Math.abs(s.y - ty) < 15 || (v.stallTimer ?? 0) < 1.5) &&
             ahead > -10 &&
             ahead < (L.kind === "crossroads" ? 185 : 140)
           );
