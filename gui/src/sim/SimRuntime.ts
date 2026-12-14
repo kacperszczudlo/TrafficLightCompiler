@@ -1103,6 +1103,12 @@ export class SimRuntime {
         if (Math.hypot(s.x - L.cx, s.y - L.cy) > L.ringOuter + 28) return false;
         if (axis === "we") {
           const ahead = (s.x - tx) * dir;
+          if (
+            (v.stallTimer ?? 0) >= 1.5 &&
+            v.lastBlockReason === "wouldHitTram" &&
+            Math.abs(s.y - ty) >= 14
+          )
+            return false;
           return (
             Math.abs(s.y - ty) < 36 &&
             (Math.abs(s.y - ty) < 16 || (v.stallTimer ?? 0) < 1.5) &&
@@ -1111,9 +1117,15 @@ export class SimRuntime {
           );
         } else {
           const ahead = (s.y - ty) * dir;
+          if (
+            (v.stallTimer ?? 0) >= 1.5 &&
+            v.lastBlockReason === "wouldHitTram" &&
+            Math.abs(s.x - tx) >= 14
+          )
+            return false;
           return (
             Math.abs(s.x - tx) < 36 &&
-            (Math.abs(s.x - tx) < 16 || (v.stallTimer ?? 0) < 1.5) &&
+            (Math.abs(s.x - tx) < 15 || (v.stallTimer ?? 0) < 1.5) &&
             ahead > -10 &&
             ahead < 140
           );
@@ -1133,22 +1145,23 @@ export class SimRuntime {
         if (!p.crossing || p.done) return false;
         if (axis === "we") {
           const ahead = (p.x - tx) * dir;
-          return Math.abs(p.y - ty) < 18 && ahead > 40 && ahead < 105;
+          return Math.abs(p.y - ty) < 18 && ahead > -20 && ahead < 105;
         } else {
           const ahead = (p.y - ty) * dir;
-          return Math.abs(p.x - tx) < 18 && ahead > 40 && ahead < 105;
+          return Math.abs(p.x - tx) < 18 && ahead > -20 && ahead < 105;
         }
       });
       if (pedHit) return true;
       return this.bikes.some((b) => {
         if (b.spawnHold > 0 || b.progress >= 1 || !b.crossingArm) return false;
         const bs = b.path.sample(b.progress);
+        const latLim = (b.bikeStall ?? 0) >= 1.5 ? 16.5 : 19;
         if (axis === "we") {
           const ahead = (bs.x - tx) * dir;
-          return Math.abs(bs.y - ty) < 24 && ahead > -20 && ahead < 88;
+          return Math.abs(bs.y - ty) < latLim && ahead > -20 && ahead < 88;
         } else {
           const ahead = (bs.y - ty) * dir;
-          return Math.abs(bs.x - tx) < 24 && ahead > -20 && ahead < 88;
+          return Math.abs(bs.x - tx) < latLim && ahead > -20 && ahead < 88;
         }
       });
     };
@@ -1321,7 +1334,8 @@ export class SimRuntime {
           (t.id === "tram-WE" && this.tramMoving.we) ||
           (t.id === "tram-NS" && this.tramMoving.ns) ||
           (t.id === "tram-SN" && this.tramMoving.sn);
-        const pad = moving ? 14 : 4;
+        if (!moving) return false;
+        const pad = 14;
         return (
           nx >= t.box.x - pad &&
           nx <= t.box.x + t.box.w + pad &&
@@ -1381,7 +1395,7 @@ export class SimRuntime {
         if (b.progress >= 1) {
           b.crossingArm = null;
           b.waitTimer += dt * this.speed;
-          if (b.waitTimer > 2.0) {
+          if (b.waitTimer > (this.nightMode ? 10.0 : 2.0)) {
             b.progress = 0;
             b.waitTimer = 0;
             b.spawnHold = 0.5;
@@ -1425,7 +1439,8 @@ export class SimRuntime {
           const py = pb.box.y + pb.box.h / 2;
           const dNext = Math.hypot(nxt.x - px, nxt.y - py);
           const dCur = Math.hypot(cur.x - px, cur.y - py);
-          return dNext < 22 && dNext < dCur;
+          const minPedGap = curArm && (b.bikeStall ?? 0) >= 2.0 ? 12 : 22;
+          return dNext < minPedGap && dNext < dCur;
         });
         if (pedInWay) {
           b.bikeStall = (b.bikeStall ?? 0) + dt * this.speed;
@@ -1442,15 +1457,17 @@ export class SimRuntime {
               return false;
             const s = v.path.sample(Math.min(1, v.progress));
             const dNext = Math.hypot(nxt.x - s.x, nxt.y - s.y);
-            if (curArm && (b.bikeStall ?? 0) >= 1.5) return dNext < 32;
-            if (curArm && (v.stallTimer ?? 0) >= 2.0) return dNext < 14;
+            if (curArm && (b.bikeStall ?? 0) >= 1.5) {
+              return (v.stallTimer ?? 0) >= 1.5 ? false : dNext < 18;
+            }
+            if (curArm && (v.stallTimer ?? 0) >= 2.0) return dNext < 24;
             if (
               curArm &&
-              dNext > 22 &&
+              dNext > 26 &&
               dNext >= Math.hypot(cur.x - s.x, cur.y - s.y)
             )
               return false;
-            const minGap = !curArm ? 54 : (v.stallTimer ?? 0) >= 0.3 ? 12 : 34;
+            const minGap = !curArm ? 54 : (v.stallTimer ?? 0) >= 0.3 ? 24 : 34;
             return dNext < minGap;
           });
           const tramInWay = this.tramAabbs("full").some((t) => {
@@ -1459,7 +1476,7 @@ export class SimRuntime {
               (t.id === "tram-WE" && this.tramMoving.we) ||
               (t.id === "tram-NS" && this.tramMoving.ns) ||
               (t.id === "tram-SN" && this.tramMoving.sn);
-            const pad = moving ? 18 : 8;
+            const pad = moving ? 18 : (b.bikeStall ?? 0) >= 1.5 ? 2 : 6;
             return (
               nxt.x >= t.box.x - pad &&
               nxt.x <= t.box.x + t.box.w + pad &&
@@ -1594,10 +1611,15 @@ export class SimRuntime {
             v.isBus ? 26 : 22,
             aheadPose.angle - Math.PI / 2,
           );
+          const tbMoving =
+            (tb.id === "tram-EW" && this.tramMoving.ew) ||
+            (tb.id === "tram-WE" && this.tramMoving.we) ||
+            (tb.id === "tram-NS" && this.tramMoving.ns) ||
+            (tb.id === "tram-SN" && this.tramMoving.sn);
           return (
             aabbOverlap(nowBox, tb.box) ||
             aabbOverlap(carBox, tb.box) ||
-            aabbOverlap(aheadTramBox, tb.box)
+            (tbMoving && aabbOverlap(aheadTramBox, tb.box))
           );
         });
       const trainHit = this.trainAabb();
@@ -1743,19 +1765,28 @@ export class SimRuntime {
         const overlapped = aabbOverlap(nowBox, oBox) && side < 20;
         if (overlapped) {
           // Ściśle antysymetryczny priorytet: tylko auto z tyłu staje, lider odjeżdża
+          if (
+            ahead > 0 &&
+            (o.stallTimer ?? 0) > 0 &&
+            ((v.stallTimer ?? 0) < 2.0 || v.id < o.id)
+          )
+            return true;
           return shouldYieldToO;
         }
         if (ahead < -2) return false;
-        if (relLead < -2 && ahead < 14) return false;
+        if (relLead < -2 && ahead < 14 && (o.stallTimer ?? 0) === 0)
+          return false;
         if (side > (onRing || inJunctionBox ? 32 : 20)) return false;
         if (
           (aabbOverlap(lookBox, oBox) || aabbOverlap(carBox, oBox)) &&
+          !((v.stallTimer ?? 0) >= 6.0 && dist > 32) &&
           (shouldYieldToO ||
             (!sameRoute &&
               o.entry !== v.entry &&
-              ahead > 12 &&
-              side < 18 &&
-              (o.stallTimer ?? 0) > 0))
+              ahead > -4 &&
+              side < 22 &&
+              (o.stallTimer ?? 0) > 0 &&
+              ((v.stallTimer ?? 0) < 2.0 || v.id < o.id)))
         )
           return true;
         if (
@@ -1770,11 +1801,11 @@ export class SimRuntime {
           const myR = Math.hypot(nowPose.x - L.cx, nowPose.y - L.cy);
           const myLookR = Math.hypot(lookPose.x - L.cx, lookPose.y - L.cy);
           const oR = Math.hypot(os.x - L.cx, os.y - L.cy);
-          if (Math.abs(myR - oR) > 18 && Math.abs(myLookR - oR) > 16) {
+          if (Math.abs(myR - oR) > 22 && Math.abs(myLookR - oR) > 20) {
             followScale = Math.min(followScale, 0.75);
             return false;
           }
-          if (shouldYieldToO) {
+          if (shouldYieldToO || (dist < 26 && v.progress < o.progress)) {
             followScale = Math.min(
               followScale,
               Math.max(0.15, (dist - 14) / (followGap + 8)),
@@ -2064,7 +2095,14 @@ export class SimRuntime {
     if (this.layout.kind !== "crossroads") {
       if (this.bikes.some((b) => b.crossingArm === v.entry)) return true;
       const entryPose = v.path.sample(Math.min(1, v.stopProgress + 0.05));
-      const maxRingDist = (v.stallTimer ?? 0) > 10.0 ? 68 : 115;
+      const ringStalled = this.vehicles.filter(
+        (o) =>
+          o.spawnHold <= 0 &&
+          o.progress > o.stopProgress + 0.02 &&
+          o.progress < 0.78 &&
+          (o.stallTimer ?? 0) > 0.5,
+      ).length;
+      if (ringStalled >= 8) return true;
       const ringConflict = this.vehicles.some((o) => {
         if (o.id === v.id || o.spawnHold > 0) return false;
         if (o.progress <= o.stopProgress + 0.02 || o.progress >= 0.78)
@@ -2073,7 +2111,7 @@ export class SimRuntime {
         const dx = entryPose.x - os.x;
         const dy = entryPose.y - os.y;
         const dist = Math.hypot(dx, dy);
-        if (dist > maxRingDist) return false;
+        if (dist > 125) return false;
         const ox = Math.cos(os.angle);
         const oy = Math.sin(os.angle);
         return dx * ox + dy * oy > -15;
@@ -2125,21 +2163,12 @@ export class SimRuntime {
         o.progress < 0.54,
     );
     if (anyInJunction) return true;
+    const dirs: Cardinal[] = ["north", "east", "south", "west"];
+    const turnDir = dirs[Math.floor(this.simTimeSec / 5) % 4];
     if ((v.stallTimer ?? 0) > 4.0) {
-      const otherOlder = this.vehicles.some(
-        (o) =>
-          o.entry !== v.entry &&
-          o.spawnHold <= 0 &&
-          o.progress >= o.stopProgress - 0.05 &&
-          o.progress <= o.stopProgress + 0.02 &&
-          ((o.stallTimer ?? 0) > (v.stallTimer ?? 0) + 0.05 ||
-            (Math.abs((o.stallTimer ?? 0) - (v.stallTimer ?? 0)) <= 0.05 &&
-              o.entry < v.entry)),
-      );
-      if (!otherOlder) return false;
+      return v.entry !== turnDir;
     }
 
-    const dirs: Cardinal[] = ["north", "east", "south", "west"];
     const allFourWaiting = dirs.every((d) =>
       this.vehicles.some(
         (x) =>
@@ -2149,7 +2178,7 @@ export class SimRuntime {
           x.progress <= x.stopProgress + 0.03,
       ),
     );
-    if (allFourWaiting && v.entry === "north") return false;
+    if (allFourWaiting) return v.entry !== turnDir;
 
     return this.vehicles.some((o) => {
       if (o.entry !== rightEntry || o.spawnHold > 0) return false;

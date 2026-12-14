@@ -15,6 +15,7 @@ echo ===========================================================================
 if errorlevel 1 (
     echo.
     echo [FAIL] Python tests failed!
+    if not defined NO_PAUSE pause
     exit /b 1
 )
 
@@ -28,6 +29,7 @@ if errorlevel 1 (
     popd
     echo.
     echo [FAIL] GUI build failed!
+    if not defined NO_PAUSE pause
     exit /b 1
 )
 
@@ -43,6 +45,7 @@ popd
 if not "%TEST_EXIT%"=="0" (
     echo.
     echo [FAIL] GUI simulation tests failed!
+    if not defined NO_PAUSE pause
     exit /b %TEST_EXIT%
 )
 
@@ -50,4 +53,5 @@ echo.
 echo ============================================================================
 echo [PASS] All Python, TypeScript/Vite build, and 64-scenario simulation tests OK!
 echo ============================================================================
+if not defined NO_PAUSE pause
 exit /b 0
