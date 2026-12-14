@@ -330,7 +330,11 @@ export class SimRuntime {
       this.simTimeSec += dt * this.speed;
       this.stateRemaining -= dt * this.speed;
       if (this.stateRemaining <= 0) this.advanceState();
-      this.updateActors(dt);
+      const subSteps = Math.max(1, Math.ceil((dt * this.speed) / 0.04));
+      const subDt = dt / subSteps;
+      for (let s = 0; s < subSteps; s++) {
+        this.updateActors(subDt, s === subSteps - 1);
+      }
       this.heatAccumDt += dt;
       if (this.heatmapEnabled && this.heatDirty && this.heatAccumDt >= 0.25) {
         this.heatAccumDt = 0;
@@ -870,15 +874,11 @@ export class SimRuntime {
       })
     )
       return true;
-    for (const [t, y] of [
-      [this.tramEW, L.cy + 9.5],
-      [this.tramWE, L.cy - 9.5],
-    ] as const) {
+    for (const t of [this.tramEW, this.tramWE]) {
       // Tram ma ~42 px półdługości — środek + zasięg pudła
       if (t <= 0.02 || t >= 0.98) continue;
       const x = this.tramMapX(t);
-      if (onTracks(x, y) || onTracks(x - 36, y) || onTracks(x + 36, y))
-        return true;
+      if (x > west - 54 && x < east + 54) return true;
     }
     if (this.peds.some((p) => !p.done && onTracks(p.x, p.y))) return true;
     if (
@@ -1055,7 +1055,7 @@ export class SimRuntime {
     if (this.tramTurnNode) this.tramTurnNode.visible(false);
   }
 
-  private updateActors(dt: number) {
+  private updateActors(dt: number, runCollisions = true) {
     const L = this.layout;
     // Trams: przeciwne kierunki = osobne tory; osie WE⊥NS = mutex + clearance
     const weSig = this.resolveEffectiveSignal("TRAM_WE");
@@ -1145,10 +1145,10 @@ export class SimRuntime {
         const bs = b.path.sample(b.progress);
         if (axis === "we") {
           const ahead = (bs.x - tx) * dir;
-          return Math.abs(bs.y - ty) < 24 && ahead > 12 && ahead < 88;
+          return Math.abs(bs.y - ty) < 24 && ahead > -20 && ahead < 88;
         } else {
           const ahead = (bs.y - ty) * dir;
-          return Math.abs(bs.x - tx) < 24 && ahead > 12 && ahead < 88;
+          return Math.abs(bs.x - tx) < 24 && ahead > -20 && ahead < 88;
         }
       });
     };
@@ -1442,7 +1442,7 @@ export class SimRuntime {
               return false;
             const s = v.path.sample(Math.min(1, v.progress));
             const dNext = Math.hypot(nxt.x - s.x, nxt.y - s.y);
-            if (curArm && (b.bikeStall ?? 0) >= 1.5) return false;
+            if (curArm && (b.bikeStall ?? 0) >= 1.5) return dNext < 32;
             if (curArm && (v.stallTimer ?? 0) >= 2.0) return dNext < 14;
             if (
               curArm &&
@@ -1459,7 +1459,7 @@ export class SimRuntime {
               (t.id === "tram-WE" && this.tramMoving.we) ||
               (t.id === "tram-NS" && this.tramMoving.ns) ||
               (t.id === "tram-SN" && this.tramMoving.sn);
-            const pad = moving ? 18 : 2;
+            const pad = moving ? 18 : 8;
             return (
               nxt.x >= t.box.x - pad &&
               nxt.x <= t.box.x + t.box.w + pad &&
@@ -1524,7 +1524,7 @@ export class SimRuntime {
       // progress = ułamek długości trasy → ta sama speedPx, różny czas przejazdu
       const step = (v.speedPx / Math.max(v.path.length, 1)) * dt * this.speed;
       let next = v.progress;
-      const lookProg = Math.min(1, v.progress + step * 5.5);
+      const lookProg = Math.min(1, v.progress + Math.max(step * 5.5, 0.012));
       const lookPose = v.path.sample(lookProg);
       const nowPose = v.path.sample(Math.min(1, v.progress));
       const carBox = aabbFromCenter(
@@ -1566,7 +1566,10 @@ export class SimRuntime {
         nowPose.x < RAIL_X + RAIL_STOP + 36;
       // Pojazd ewakuujący się z przejazdu za rogatki wyjazdowe
       const evacuatingRail =
+        this.railThreat() &&
         Math.abs(nowPose.y - L.cy) < L.arms[0].halfWidth + 18 &&
+        nowPose.x > RAIL_X - RAIL_STOP - 20 &&
+        nowPose.x < RAIL_X + RAIL_STOP + 20 &&
         ((fx < -0.2 && nowPose.x < RAIL_X + RAIL_STOP + 15) ||
           (fx > 0.2 && nowPose.x > RAIL_X - RAIL_STOP - 15));
 
@@ -1695,7 +1698,7 @@ export class SimRuntime {
         ? this.uncontrolledMustYield(v)
         : false;
       // Za linią stop → już na wlocie/pierścieniu: czerwone wlotu nie obowiązuje
-      const pastStop = v.progress > stopAt + 0.02;
+      const pastStop = v.progress > stopAt + 0.012;
       const onRing = pastStop && v.progress < 0.78;
       const inJunctionBox =
         L.kind === "crossroads" &&
@@ -1742,16 +1745,17 @@ export class SimRuntime {
           // Ściśle antysymetryczny priorytet: tylko auto z tyłu staje, lider odjeżdża
           return shouldYieldToO;
         }
-        if (relLead < -2 || ahead < -2) return false;
+        if (ahead < -2) return false;
+        if (relLead < -2 && ahead < 14) return false;
         if (side > (onRing || inJunctionBox ? 32 : 20)) return false;
         if (
           (aabbOverlap(lookBox, oBox) || aabbOverlap(carBox, oBox)) &&
           (shouldYieldToO ||
             (!sameRoute &&
               o.entry !== v.entry &&
-              ahead > 14 &&
-              side < 14 &&
-              (o.stallTimer ?? 0) >= 0.2))
+              ahead > 12 &&
+              side < 18 &&
+              (o.stallTimer ?? 0) > 0))
         )
           return true;
         if (
@@ -1838,7 +1842,7 @@ export class SimRuntime {
           if (v.progress < stopAt - 0.004) {
             next = Math.min(stopAt, v.progress + moveStep);
           } else {
-            next = Math.min(stopAt, v.progress);
+            next = v.progress;
           }
         } else {
           next = v.progress + moveStep;
@@ -1917,7 +1921,7 @@ export class SimRuntime {
       setCarBlinker(v.node, s.blinker, lit);
     });
 
-    this.checkCollisions();
+    if (runCollisions) this.checkCollisions();
   }
 
   /** Wąski pas środka — clearance, nie „parking” na wyspie. */
@@ -2882,6 +2886,7 @@ export class SimRuntime {
         if (lk.includes("piesi_ns") || lk.includes("piesi_sn"))
           return "PEDESTRIAN_NS";
         if (lk.includes("pies")) return "PEDESTRIAN";
+        if (lk.includes("rower") || lk.includes("bike")) return "BIKE";
         if (lk.includes("_we")) return "TRAM_WE";
         if (lk.includes("_ns")) return "TRAM_NS";
         return "";
