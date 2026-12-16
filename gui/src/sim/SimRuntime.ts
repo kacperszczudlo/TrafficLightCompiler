@@ -125,6 +125,7 @@ export class SimRuntime {
   private running = false;
   private speed = 1;
   private debug = false;
+  private unsafeMode = false;
   private nightMode = false;
   private blinkPhase = 0;
   private trafficProfile: TrafficProfile = "normal";
@@ -237,6 +238,14 @@ export class SimRuntime {
     this.debug = v;
     this.stageApp.setDebug(v);
     if (!v) this.stageApp.clearDebug();
+  }
+
+  isUnsafeMode(): boolean {
+    return this.unsafeMode;
+  }
+
+  setUnsafeMode(v: boolean) {
+    this.unsafeMode = v;
   }
 
   isNightMode(): boolean {
@@ -1070,8 +1079,8 @@ export class SimRuntime {
         this.blinkPhase % 16 < 15);
     const weInJunction = this.tramAxisInJunction("we");
     const nsInJunction = this.tramAxisInJunction("ns");
-    const weMayEnter = weGo && !nsInJunction;
-    const nsMayEnter = nsGo && !weInJunction;
+    const weMayEnter = weGo && (this.unsafeMode || !nsInJunction);
+    const nsMayEnter = nsGo && (this.unsafeMode || !weInJunction);
     const tramStepX =
       (236.8 / (L.width + 2 * SimRuntime.TRAM_MX)) * dt * this.speed;
     const tramStepY =
@@ -1171,7 +1180,10 @@ export class SimRuntime {
       dir: 1 | -1,
       mayEnter: boolean,
     ) => {
-      if (carBlockingTram(axis, t, dir) || pedBlockingTram(axis, t, dir))
+      if (
+        !this.unsafeMode &&
+        (carBlockingTram(axis, t, dir) || pedBlockingTram(axis, t, dir))
+      )
         return t;
       const tramStep = axis === "we" ? tramStepX : tramStepY;
       const inJ = this.tramInJunction(axis, t);
@@ -1183,7 +1195,11 @@ export class SimRuntime {
         x <= RAIL_X - RAIL_STOP - 48;
       const committed =
         !atRailHold && (dir > 0 ? t > HOLD_LO + 0.01 : t < HOLD_HI - 0.01);
-      const orthoInJ = axis === "we" ? nsInJunction : weInJunction;
+      const orthoInJ = this.unsafeMode
+        ? false
+        : axis === "we"
+          ? nsInJunction
+          : weInJunction;
       if (mayEnter || inJ || (committed && !orthoInJ)) {
         let n = t + dir * tramStep;
         // Wyjedź za kadr, dopiero potem respawn
@@ -1215,15 +1231,35 @@ export class SimRuntime {
     const nextEW = this.advanceTramPastRail(
       this.tramEW,
       1,
-      advance("we", this.tramEW, 1, weMayEnter && !carOnWe),
+      advance(
+        "we",
+        this.tramEW,
+        1,
+        weMayEnter && (this.unsafeMode || !carOnWe),
+      ),
     );
     const nextWE = this.advanceTramPastRail(
       this.tramWE,
       -1,
-      advance("we", this.tramWE, -1, weMayEnter && !carOnWe),
+      advance(
+        "we",
+        this.tramWE,
+        -1,
+        weMayEnter && (this.unsafeMode || !carOnWe),
+      ),
     );
-    const nextNS = advance("ns", this.tramNS, 1, nsMayEnter && !carOnNs);
-    const nextSN = advance("ns", this.tramSN, -1, nsMayEnter && !carOnNs);
+    const nextNS = advance(
+      "ns",
+      this.tramNS,
+      1,
+      nsMayEnter && (this.unsafeMode || !carOnNs),
+    );
+    const nextSN = advance(
+      "ns",
+      this.tramSN,
+      -1,
+      nsMayEnter && (this.unsafeMode || !carOnNs),
+    );
     this.tramMoving = {
       ew: Math.abs(nextEW - this.tramEW) > 1e-6,
       we: Math.abs(nextWE - this.tramWE) > 1e-6,
@@ -1288,20 +1324,22 @@ export class SimRuntime {
         : p.x >= p.minX && p.x <= p.maxX;
       if (!p.crossing) {
         if (!canPed) return;
-        const tramNearStart = this.tramAabbs("full").some((t) => {
-          const cx = t.box.x + t.box.w / 2;
-          const cy = t.box.y + t.box.h / 2;
-          return Math.hypot(p.startX - cx, p.startY - cy) < 130;
-        });
-        const carNearStart = this.vehicles.some((v) => {
-          if (v.spawnHold > 0 || v.progress >= 0.92) return false;
-          const s = v.path.sample(Math.min(1, v.progress));
-          return Math.hypot(p.startX - s.x, p.startY - s.y) < 65;
-        });
-        const bikeNearStart = this.bikeAabbs().some(
-          (bb) => Math.hypot(p.startX - bb.x, p.startY - bb.y) < 36,
-        );
-        if (tramNearStart || carNearStart || bikeNearStart) return;
+        if (!this.unsafeMode) {
+          const tramNearStart = this.tramAabbs("full").some((t) => {
+            const cx = t.box.x + t.box.w / 2;
+            const cy = t.box.y + t.box.h / 2;
+            return Math.hypot(p.startX - cx, p.startY - cy) < 130;
+          });
+          const carNearStart = this.vehicles.some((v) => {
+            if (v.spawnHold > 0 || v.progress >= 0.92) return false;
+            const s = v.path.sample(Math.min(1, v.progress));
+            return Math.hypot(p.startX - s.x, p.startY - s.y) < 65;
+          });
+          const bikeNearStart = this.bikeAabbs().some(
+            (bb) => Math.hypot(p.startX - bb.x, p.startY - bb.y) < 36,
+          );
+          if (tramNearStart || carNearStart || bikeNearStart) return;
+        }
         p.crossing = true;
       }
       if (!canPed && !onRoad) {
@@ -1348,7 +1386,7 @@ export class SimRuntime {
         const dNext = Math.hypot(nx - bb.x, ny - bb.y);
         return dNext < 22 && dNext < Math.hypot(p.x - bb.x, p.y - bb.y);
       });
-      if (!carInWay && !tramInWay && !bikeInWay) {
+      if (this.unsafeMode || (!carInWay && !tramInWay && !bikeInWay)) {
         if (dist <= step) {
           p.x = p.endX;
           p.y = p.endY;
@@ -1434,20 +1472,22 @@ export class SimRuntime {
           b.bikeStall = (b.bikeStall ?? 0) + dt * this.speed;
           return;
         }
-        const pedInWay = this.pedAabbs().some((pb) => {
-          const px = pb.box.x + pb.box.w / 2;
-          const py = pb.box.y + pb.box.h / 2;
-          const dNext = Math.hypot(nxt.x - px, nxt.y - py);
-          const dCur = Math.hypot(cur.x - px, cur.y - py);
-          const minPedGap = curArm && (b.bikeStall ?? 0) >= 2.0 ? 12 : 22;
-          return dNext < minPedGap && dNext < dCur;
-        });
+        const pedInWay =
+          !this.unsafeMode &&
+          this.pedAabbs().some((pb) => {
+            const px = pb.box.x + pb.box.w / 2;
+            const py = pb.box.y + pb.box.h / 2;
+            const dNext = Math.hypot(nxt.x - px, nxt.y - py);
+            const dCur = Math.hypot(cur.x - px, cur.y - py);
+            const minPedGap = curArm && (b.bikeStall ?? 0) >= 2.0 ? 12 : 22;
+            return dNext < minPedGap && dNext < dCur;
+          });
         if (pedInWay) {
           b.bikeStall = (b.bikeStall ?? 0) + dt * this.speed;
           return;
         }
 
-        if (nextArm) {
+        if (nextArm && !this.unsafeMode) {
           const carInWay = this.vehicles.some((v) => {
             if (
               v.spawnHold > 0 ||
@@ -1594,6 +1634,7 @@ export class SimRuntime {
         Math.min(1, v.progress + Math.max(step * 18, 0.022)),
       );
       const wouldHitTram =
+        !this.unsafeMode &&
         tramBlocking &&
         !inWeTrackNow &&
         !inNsTrackNow &&
@@ -1642,17 +1683,19 @@ export class SimRuntime {
             aabbOverlap(carBox, b.box),
         );
       const fyNow = Math.sin(nowPose.angle);
-      const wouldHitPed = this.pedAabbs().some((pb) => {
-        const px = pb.box.x + pb.box.w / 2;
-        const py = pb.box.y + pb.box.h / 2;
-        const pedAhead = (px - nowPose.x) * fx + (py - nowPose.y) * fyNow;
-        if (pedAhead < -10) return false;
-        return (
-          aabbOverlap(nowBox, pb.box) ||
-          aabbOverlap(lookBox, pb.box) ||
-          Math.hypot(aheadPose.x - px, aheadPose.y - py) < 30
-        );
-      });
+      const wouldHitPed =
+        !this.unsafeMode &&
+        this.pedAabbs().some((pb) => {
+          const px = pb.box.x + pb.box.w / 2;
+          const py = pb.box.y + pb.box.h / 2;
+          const pedAhead = (px - nowPose.x) * fx + (py - nowPose.y) * fyNow;
+          if (pedAhead < -10) return false;
+          return (
+            aabbOverlap(nowBox, pb.box) ||
+            aabbOverlap(lookBox, pb.box) ||
+            Math.hypot(aheadPose.x - px, aheadPose.y - py) < 30
+          );
+        });
       // Korytarz torowy: zatrzymaj auto PRZED wejściem na torowisko na pierścieniu, jeśli nadjeżdża tramwaj.
       // Jeśli auto już jest na torowisku (inWeTrackNow / inNsTrackNow) — ewakuuj (tramwaj poczeka w carBlockingTram).
       const ewX = this.tramMapX(this.tramEW);
@@ -1665,6 +1708,7 @@ export class SimRuntime {
       const snActive = snY > 7 && snY < L.height - 7;
       let tramCorridor = false;
       if (
+        !this.unsafeMode &&
         v.progress >
           (L.kind === "crossroads" ? stopAt - 0.02 : stopAt + 0.035) &&
         v.progress < 0.78
@@ -1715,10 +1759,13 @@ export class SimRuntime {
       }
       const railBlock = this.railBlocksVehicle(v);
       const railYellowBox = this.railCrossingBlockedAhead(v);
-      const leftTurnYieldBlock = this.leftTurnMustYield(v);
-      const uncontrolledYieldBlock = uncontrolled
-        ? this.uncontrolledMustYield(v)
-        : false;
+      const leftTurnYieldBlock = this.unsafeMode
+        ? false
+        : this.leftTurnMustYield(v);
+      const uncontrolledYieldBlock =
+        uncontrolled && !this.unsafeMode
+          ? this.uncontrolledMustYield(v)
+          : false;
       // Za linią stop → już na wlocie/pierścieniu: czerwone wlotu nie obowiązuje
       const pastStop = v.progress > stopAt + 0.012;
       const onRing = pastStop && v.progress < 0.78;
@@ -1730,6 +1777,7 @@ export class SimRuntime {
       let followScale = 1;
       const wouldHitCar = this.vehicles.some((o) => {
         if (o.id === v.id || o.spawnHold > 0) return false;
+        if (this.unsafeMode && o.entry !== v.entry) return false;
         const oProg = proposed.get(o.id) ?? o.progress;
         const os = o.path.sample(Math.min(1, oProg));
         const dist = Math.hypot(nowPose.x - os.x, nowPose.y - os.y);
@@ -1828,18 +1876,21 @@ export class SimRuntime {
         }
         return false;
       });
-      const pedBlock = this.pedBlocksVehicle(v);
-      const wouldHitBike = this.bikeAabbs().some((bb) => {
-        if (bb.crossingArm == null) return false;
-        if (aabbOverlap(nowBox, bb.box) || aabbOverlap(lookBox, bb.box))
-          return true;
-        const bikeAhead = (bb.x - nowPose.x) * fx + (bb.y - nowPose.y) * fyNow;
-        if (bikeAhead < -16) return false;
-        return (
-          Math.hypot(aheadPose.x - bb.x, aheadPose.y - bb.y) < 34 ||
-          Math.hypot(nowPose.x - bb.x, nowPose.y - bb.y) < 34
-        );
-      });
+      const pedBlock = this.unsafeMode ? false : this.pedBlocksVehicle(v);
+      const wouldHitBike =
+        !this.unsafeMode &&
+        this.bikeAabbs().some((bb) => {
+          if (bb.crossingArm == null) return false;
+          if (aabbOverlap(nowBox, bb.box) || aabbOverlap(lookBox, bb.box))
+            return true;
+          const bikeAhead =
+            (bb.x - nowPose.x) * fx + (bb.y - nowPose.y) * fyNow;
+          if (bikeAhead < -16) return false;
+          return (
+            Math.hypot(aheadPose.x - bb.x, aheadPose.y - bb.y) < 34 ||
+            Math.hypot(nowPose.x - bb.x, nowPose.y - bb.y) < 34
+          );
+        });
       const busMergeBlock =
         v.isBus &&
         v.busDwelled &&

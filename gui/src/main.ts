@@ -477,6 +477,7 @@ async function doCompile() {
         ? DWUFAZOWE
         : AUTORSKIE;
       sim.setLayout(targetLayout);
+      sim.setUnsafeMode(false);
       sim.setDfa(result.dfa);
       sim.setRunning(true);
       playPauseText.textContent = "Zatrzymaj";
@@ -501,6 +502,7 @@ async function doCompile() {
         renderMooreTable(mooreTableContainer, result.dfa, 0);
         rawDfaJsonText = JSON.stringify(result.dfa, null, 2);
         dfaJsonContainer.innerHTML = highlightJson(rawDfaJsonText);
+        sim.setUnsafeMode(true);
         sim.setDfa(result.dfa);
         playPauseBtn.disabled = false;
         stepBtn.disabled = false;
@@ -521,6 +523,7 @@ async function doCompile() {
         if (toggleNightBtn) toggleNightBtn.disabled = true;
         if (toggleHeatmapBtn) toggleHeatmapBtn.disabled = true;
         sim.setRunning(false);
+        sim.setUnsafeMode(false);
         sim.setDfa(null);
         sim.setDebug(false);
         updateDebugBtnState(false);

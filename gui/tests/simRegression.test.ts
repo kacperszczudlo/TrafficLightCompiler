@@ -122,4 +122,56 @@ describe("SimRuntime regression suite", () => {
       }
     }
   });
+
+  it("produces an actual board collision when unsafeMode is enabled for conflicting green phases", () => {
+    const conflictCarsDfa: DfaModel = structuredClone(dfas.rondo);
+    conflictCarsDfa.states[0].outputs.Wlot_Polnoc = "GREEN";
+
+    const simCars = new SimRuntime(makeMockStageApp(AUTORSKIE));
+    simCars.setUnsafeMode(true);
+    simCars.setDfa(conflictCarsDfa);
+    simCars.setRunning(true);
+
+    let carCollided = false;
+    const dt = 1 / 30;
+    for (let t = 0; t < 75; t += dt) {
+      simCars.tick(dt);
+      const hud = simCars.getHud();
+      if (hud.collisions.length > 0) {
+        carCollided = true;
+        break;
+      }
+    }
+    assert.ok(
+      carCollided,
+      "Expected cars from Wlot_Zachod and Wlot_Polnoc to collide in unsafeMode",
+    );
+    assert.equal(
+      simCars.isRunning(),
+      false,
+      "Simulation should pause when collision occurs",
+    );
+
+    const conflictTramsDfa: DfaModel = structuredClone(dfas.rondo);
+    conflictTramsDfa.states[0].outputs.Tramwaj_Linia_NS = "TRAM_GO";
+
+    const simTrams = new SimRuntime(makeMockStageApp(AUTORSKIE));
+    simTrams.setUnsafeMode(true);
+    simTrams.setDfa(conflictTramsDfa);
+    simTrams.setRunning(true);
+
+    let tramCollided = false;
+    for (let t = 0; t < 75; t += dt) {
+      simTrams.tick(dt);
+      const hud = simTrams.getHud();
+      if (hud.collisions.length > 0) {
+        tramCollided = true;
+        break;
+      }
+    }
+    assert.ok(
+      tramCollided,
+      "Expected conflicting trams or vehicles to collide in unsafeMode",
+    );
+  });
 });
