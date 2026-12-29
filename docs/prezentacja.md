@@ -1,4 +1,4 @@
-# TrafficLight DSL: prezentacja
+# TrafficLight DSL: szczegółowe omówienie
 
 ## 1. Co chcemy osiągnąć: wizja
 
@@ -178,7 +178,7 @@ WS             : [ \t\r\n]+ -> skip ;            // spacje, tabulatory, nowe lin
 
 ## 5. ANTLR generowanie kodu z języka formalnego
 
-Polecenie (skrypty [generate_parser.ps1](../generate_parser.ps1) i [generate_parser.bat](../generate_parser.bat)):
+Polecenie (skrypt [generate_parser.ps1](../generate_parser.ps1)):
 
 ```
 java -jar tools/antlr-4.13.2-complete.jar -Dlanguage=Python3 -visitor -o src/generated grammar/TrafficLight.g4
@@ -368,6 +368,24 @@ tekst .traffic
 | czy stan pasuje do typu sygnalizatora (tabela w rozdziale 2) | `InvalidLightStateForTypeException` |
 | czy dwa kolidujące kierunki nie mają naraz sygnału „wolno jechać” | `CollisionConflictException` |
 | czy przejścia faz są bezpieczne, np. po `ZIELONE` musi być `ZOLTE` przez co najmniej 2 s | `InvalidPhaseTransitionError`, `InvalidTimeDurationError` |
+
+**Szczegóły reguł semantycznych:**
+- **Unikalność:** każdy identyfikator w sekcji `kierunki` musi być unikalny.
+- **Sygnały „wolno jechać”** (używane przy sprawdzaniu kolizji):
+
+| Typ | Stany zezwalające na ruch |
+|---|---|
+| `pojazdy`, `samochody`, `rowery` | `ZIELONE`, `CZERWONE_ZOLTE` |
+| `piesi` | `ZIELONE`, `ZIELONE_MIGAJACE` |
+| `tramwaje` | `TRAM_JAZDA` |
+| `kolej` | `PRZEJAZD_ZAMKNIETY`, `PRZEJAZD_OSTRZEZENIE` |
+
+- **Przejścia faz pojazdów:** po `ZIELONE` musi być `ZOLTE` trwające co najmniej 2 s (zakaz `ZIELONE → CZERWONE`), a przed `ZIELONE` po `CZERWONE` wymagane jest `CZERWONE_ZOLTE`.
+- **Cykliczność:** przejścia sprawdzane są także na granicy cyklu, czyli z ostatniego kroku do pierwszego.
+- **Czas i długość:** każdy krok trwa ściśle więcej niż 0, a cykl ma co najmniej 2 kroki.
+- **Znaczenie stanów:** `ZOLTE` to zakaz wjazdu poza przypadkiem braku możliwości bezpiecznego zatrzymania, `CZERWONE_ZOLTE` to przygotowanie do ruszenia, `TRAM_STOJ` to pozioma belka, `TRAM_JAZDA` to pionowa lub ukośna belka, a `TRAM_UWAGA` to kropka.
+
+**Niezmiennik bezpieczeństwa.** Relacje kolizji tworzą symetryczną macierz C ∈ {0, 1}^(k×k) z zerową przekątną: C(i, j) = 1, gdy tory kierunków i oraz j się przecinają. Niech G(q) to zbiór kierunków z sygnałem „wolno jechać” w stanie q. Kompilator sprawdza dla każdego stanu q: **∀ i, j ∈ G(q): C(i, j) = 0**. Jedna para z C(i, j) = 1 przerywa kompilację wyjątkiem `CollisionConflictException`.
 
 **Dlaczego tego nie sprawdza gramatyka:**
 - To, czy `TRAM_JAZDA` jest dozwolone, zależy od deklaracji w innym miejscu pliku, czyli od **kontekstu**. Gramatyka bezkontekstowa go nie widzi.
@@ -634,6 +652,16 @@ Dalej szablon zawiera funkcję `format_signal`, klasę `TrafficLightController` 
      - światła w kroku to wyjście λ(qᵢ),
      - czas kroku to `duration_ms`;
    - **sterownik.py**: program, który wykonuje ten automat w czasie rzeczywistym.
+
+Pełna definicja automatu to szóstka M = (Q, Σ, Δ, δ, λ, q₀), gdzie:
+- Q to skończony zbiór stanów (kolejne kroki cyklu),
+- Σ to alfabet zdarzeń wejściowych: `TICK_TIMEOUT` (upłynął czas kroku), `EMERGENCY_STOP` (sygnał awaryjny, np. żółte migające) i `RESET` (powrót do q₀),
+- Δ to alfabet wyjściowy, czyli wektory stanów wszystkich sygnalizatorów,
+- δ: Q × Σ → Q to funkcja przejścia, w pracy cyklicznej δ(qᵢ, `TICK_TIMEOUT`) = q₍ᵢ₊₁₎ mod n,
+- λ: Q → Δ to funkcja wyjścia, czyli światła w danym stanie,
+- q₀ to stan początkowy, czyli pierwszy krok cyklu.
+
+Wyjścia zależą wyłącznie od bieżącego stanu, dlatego jest to automat typu Moore'a. Warunek bezkolizyjności tego modelu opisuje niezmiennik z rozdziału 8.
 
 **Co powstaje w którym przypadku:**
 
