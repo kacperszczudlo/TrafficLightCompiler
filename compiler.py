@@ -116,12 +116,9 @@ def compile_traffic(source_path: str, output_target_path: str = None, dfa_json_p
     for line in result["logs"]:
         print(line)
 
+    # Werdykt (VALID: YES/NO) jest już ostatnią linią logów.
     if not result["valid"]:
-        print(f"\n[-] VALID: NO — KOMPILACJA ZAKOŃCZONA BŁĘDEM: {result['error_type']}")
-        print(f"    {result['error_message']}")
         return False, None
-
-    print(f"\n[+] VALID: YES — Program poprawny i bezkolizyjny.")
 
     # Zapis kodu sterownika
     if output_target_path:
