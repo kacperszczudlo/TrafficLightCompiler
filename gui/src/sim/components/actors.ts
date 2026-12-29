@@ -418,7 +418,7 @@ export function poseActor(
   node.rotation(((angle - Math.PI / 2) * 180) / Math.PI);
 }
 
-/** Tram mesh is long along local +X — travel angle is that axis (not car +Y). */
+/** Tram mesh is long along local +X, travel angle is that axis (not car +Y). */
 export function poseTram(
   node: Konva.Group,
   x: number,

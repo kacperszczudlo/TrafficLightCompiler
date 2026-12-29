@@ -314,7 +314,7 @@ function main() {
     errs.push(`rogatki za rzadko się zamykały (${barrierCloseEvents})`);
   }
   if (maxHoldStreak > 30 * 8) {
-    errs.push(`pociąg trzymany ${(maxHoldStreak * DT).toFixed(1)}s — możliwy deadlock`);
+    errs.push(`pociąg trzymany ${(maxHoldStreak * DT).toFixed(1)}s, możliwy deadlock`);
   }
   // Stuck: trainT never moved much from hold zone
   if (errs.length) {
@@ -322,7 +322,7 @@ function main() {
     for (const e of errs) console.error(" -", e);
     process.exit(2);
   }
-  console.log("CYCLE RAIL PASS — pociąg jeździ, rogatki się zamykają, brak deadlocka");
+  console.log("CYCLE RAIL PASS, pociąg jeździ, rogatki się zamykają, brak deadlocka");
 }
 
 main();

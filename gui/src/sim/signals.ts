@@ -126,7 +126,7 @@ function secondsUntilMatch(
   role: string,
   pred: (sig: string) => boolean,
 ): number {
-  // Koniec bieżącego kroku; jeśli pred już teraz — to ten remaining
+  // Koniec bieżącego kroku; jeśli pred już teraz, to ten remaining
   if (pred(resolveSignal(dfa, stateIndex, role))) {
     return Math.max(0, stateRemaining);
   }
@@ -164,7 +164,7 @@ export function isSignalUncontrolled(sig: string): boolean {
   return isSignalFlashingYellow(sig) || isSignalOff(sig);
 }
 
-/** Czyste żółte / UWAGA — bez CZERWONE_ZOLTE i bez ZOLTE_MIGAJACE. */
+/** Czyste żółte / UWAGA, bez CZERWONE_ZOLTE i bez ZOLTE_MIGAJACE. */
 export function isSignalYellow(sig: string): boolean {
   const s = (sig || "").toUpperCase();
   if (s.includes("CZERWONE_ZOLTE") || s.includes("RED_YELLOW")) return false;
@@ -177,7 +177,7 @@ export function isSignalYellow(sig: string): boolean {
   );
 }
 
-/** Jednolite etykiety kolorów — auta / piesi / tram / PKP (bez JAZDA/STÓJ). */
+/** Jednolite etykiety kolorów, auta / piesi / tram / PKP (bez JAZDA/STÓJ). */
 export function labelForSignal(sig: string): string {
   const s = (sig || "").toUpperCase();
   if (isSignalFlashingYellow(s)) return "ŻÓŁ.MIG";

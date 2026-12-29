@@ -1,5 +1,5 @@
 /**
- * Audyt geometrii Czyżyńskiego — stopy świateł + GAP (bez flipY).
+ * Audyt geometrii Czyżyńskiego, stopy świateł + GAP (bez flipY).
  * npx --yes tsx scripts/auditLayout.ts
  */
 import { AUTORSKIE } from "../src/sim/layouts/autorskieRondo";
@@ -17,7 +17,7 @@ const STOP = 52;
 const ZEBRA = 28;
 const TRAM_X = 40;
 const TRAM_Y = 52;
-/** Asfalt: krzyż ∪ koło (flare tylko przy pierścieniu — sygnały i tak poza). */
+/** Asfalt: krzyż ∪ koło (flare tylko przy pierścieniu, sygnały i tak poza). */
 function onArmAsphalt(x: number, y: number, margin = 0): boolean {
   const { cx, cy, ringOuter, islandR } = L;
   const d = Math.hypot(x - cx, y - cy);

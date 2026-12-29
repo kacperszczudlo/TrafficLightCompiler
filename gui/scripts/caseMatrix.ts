@@ -14,7 +14,7 @@ import {
 const L = AUTORSKIE;
 const errs: string[] = [];
 
-console.log("=== CASE MATRIX — pojazdy ===\n");
+console.log("=== CASE MATRIX, pojazdy ===\n");
 console.log(
   "id".padEnd(5),
   "entry→exit".padEnd(14),

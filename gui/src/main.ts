@@ -432,13 +432,13 @@ function renderLogs(
     div.className = "console-line success";
     div.style.fontWeight = "bold";
     div.textContent =
-      "[+] VALID: YES — Program spełnia wszystkie kryteria bezpieczeństwa.";
+      "[+] VALID: YES: program spełnia wszystkie kryteria bezpieczeństwa.";
     compilerLogsContainer.appendChild(div);
   } else if (!hasVerdict && !valid) {
     const div = document.createElement("div");
     div.className = "console-line error";
     div.style.fontWeight = "bold";
-    div.textContent = `[-] VALID: NO — ${errMsg || "Program odrzucony przez walidator"}`;
+    div.textContent = `[-] VALID: NO: ${errMsg || "Program odrzucony przez walidator"}`;
     compilerLogsContainer.appendChild(div);
   }
 }

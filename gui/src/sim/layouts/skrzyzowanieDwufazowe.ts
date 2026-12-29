@@ -14,8 +14,8 @@ function buildSignals(): SignalSpec[] {
   const colInR = CX + 120; // 620
   const colOutL = CX - 180; // 320
   const colOutR = CX + 180; // 680
-  const rowTop = CY - 156; // 219 — etykiety powyżej pieszych (253/265)
-  const rowBot = CY + 222; // 597 — timery poniżej pieszych (485/497)
+  const rowTop = CY - 156; // 219, etykiety powyżej pieszych (253/265)
+  const rowBot = CY + 222; // 597, timery poniżej pieszych (485/497)
 
   return [
     // Wloty pojazdów (symetrycznie względem osi skrzyżowania)
@@ -52,7 +52,7 @@ function buildSignals(): SignalSpec[] {
       label: "WLOT E",
     },
 
-    // Piesi_WE: przejścia na ramionach N i S (równoległe do osi W–E)
+    // Piesi_WE: przejścia na ramionach N i S (równoległe do osi W-E)
     {
       id: "pedN",
       role: "PEDESTRIAN_WE",
@@ -70,7 +70,7 @@ function buildSignals(): SignalSpec[] {
       label: "PIESI WE",
     },
 
-    // Piesi_NS: przejścia na ramionach W i E (równoległe do osi N–S)
+    // Piesi_NS: przejścia na ramionach W i E (równoległe do osi N-S)
     {
       id: "pedW",
       role: "PEDESTRIAN_NS",
@@ -88,7 +88,7 @@ function buildSignals(): SignalSpec[] {
       label: "PIESI NS",
     },
 
-    // Sygnalizator tramwajowy STK (poza tarczą skrzyżowania — na zieleni nad wlotem W)
+    // Sygnalizator tramwajowy STK (poza tarczą skrzyżowania, na zieleni nad wlotem W)
     {
       id: "tramWE",
       role: "TRAM_WE",
@@ -194,7 +194,7 @@ export const DWUFAZOWE: RoundaboutLayout = {
   signals: buildSignals(),
   tracks: [{ kind: "we", y: CY, offsets: [-14, -5, 5, 14] }],
   vehicles: [
-    // Faza I: Oś W–E (lewo, prosto, prosto/prawo)
+    // Faza I: Oś W-E (lewo, prosto, prosto/prawo)
     {
       id: "wL",
       color: "#a78bfa",
@@ -261,7 +261,7 @@ export const DWUFAZOWE: RoundaboutLayout = {
       speed: 95,
       spawnDelay: 0.35,
     },
-    // Faza II: Oś N–S (lewo, prosto, prosto/prawo)
+    // Faza II: Oś N-S (lewo, prosto, prosto/prawo)
     {
       id: "nL",
       color: "#60a5fa",

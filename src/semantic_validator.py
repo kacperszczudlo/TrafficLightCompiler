@@ -1,34 +1,51 @@
+"""Weryfikacja semantyczna programu: deklaracje, typy, czasy, kolizje i fazy."""
+
 from typing import Dict, List, Set, Tuple
-from src.ast_nodes import IntersectionNode, StepNode
+
+from src.ast_nodes import IntersectionNode
+
 
 class SemanticError(Exception):
-    """Bazowa klasa błędu semantycznego."""
-    pass
+    """Bazowy błąd semantyczny. Nazwa klasy trafia do pola `error_type` wyniku kompilacji."""
+
 
 class UndeclaredDirectionError(SemanticError):
-    pass
+    """Kierunek użyty w `kolizje` lub `cykl` nie został zadeklarowany w `kierunki`."""
+
 
 class IncompleteStepDefinitionError(SemanticError):
-    pass
+    """Krok cyklu nie ustawia stanu każdego zadeklarowanego kierunku."""
+
 
 class InvalidLightStateForTypeException(SemanticError):
-    pass
+    """Stan światła nie pasuje do typu sygnalizatora, np. TRAM_JAZDA dla pieszych."""
+
 
 class CollisionConflictException(SemanticError):
-    pass
+    """Dwa kolidujące kierunki mają w jednym kroku sygnał "wolno jechać"."""
+
 
 class InvalidPhaseTransitionError(SemanticError):
-    pass
+    """Niedozwolone bezpośrednie przejście między fazami, np. ZIELONE -> CZERWONE."""
+
 
 class InvalidTimeDurationError(SemanticError):
-    pass
+    """Czas kroku jest niedodatni albo krótszy niż wymagane minimum dla ZOLTE."""
+
 
 class CycleTooShortError(SemanticError):
-    pass
+    """Cykl ma mniej niż 2 kroki."""
 
 
 class SemanticValidator:
-    ALLOWED_STATES_BY_TYPE = {
+    """Sprawdza reguły, których nie da się wyrazić gramatyką bezkontekstową.
+
+    Attributes:
+        ALLOWED_STATES_BY_TYPE: Dozwolone stany świateł dla każdego typu
+            sygnalizatora.
+    """
+
+    ALLOWED_STATES_BY_TYPE: Dict[str, Set[str]] = {
         "pojazdy": {
             "CZERWONE", "CZERWONE_ZOLTE", "ZIELONE", "ZOLTE", "ZOLTE_MIGAJACE", "WYLACZONE"
         },
@@ -50,6 +67,24 @@ class SemanticValidator:
     }
 
     def validate(self, node: IntersectionNode) -> None:
+        """Uruchamia wszystkie sprawdzenia i zatrzymuje się na pierwszym błędzie.
+
+        Kolejność: kierunki, kolizje, struktura cyklu, kompletność kroków,
+        stany świateł, bezkolizyjność, przejścia faz.
+
+        Args:
+            node: Węzeł skrzyżowania zbudowany z AST.
+
+        Raises:
+            SemanticError: Brak zadeklarowanych kierunków.
+            UndeclaredDirectionError: Użyto niezadeklarowanego kierunku.
+            CycleTooShortError: Cykl ma mniej niż 2 kroki.
+            InvalidTimeDurationError: Czas kroku jest niedodatni albo ZOLTE trwa krócej niż 2 s.
+            IncompleteStepDefinitionError: Krok pomija któryś kierunek.
+            InvalidLightStateForTypeException: Stan niezgodny z typem sygnalizatora.
+            CollisionConflictException: Kolidujące kierunki mają jednocześnie "wolno jechać".
+            InvalidPhaseTransitionError: Niedozwolone bezpośrednie przejście faz.
+        """
         self._validate_directions(node)
         self._validate_collisions(node)
         self._validate_cycle_structure(node)
@@ -59,10 +94,26 @@ class SemanticValidator:
         self._validate_transitions(node)
 
     def _validate_directions(self, node: IntersectionNode) -> None:
+        """Sprawdza, że zadeklarowano co najmniej jeden kierunek.
+
+        Args:
+            node: Węzeł skrzyżowania.
+
+        Raises:
+            SemanticError: Gdy sekcja `kierunki` jest pusta.
+        """
         if not node.directions:
             raise SemanticError(f"Skrzyżowanie '{node.name}' nie zawiera żadnych zadeklarowanych kierunków.")
 
     def _validate_collisions(self, node: IntersectionNode) -> None:
+        """Sprawdza, że obie strony każdej pary kolizji są zadeklarowane.
+
+        Args:
+            node: Węzeł skrzyżowania.
+
+        Raises:
+            UndeclaredDirectionError: Gdy kierunek z pary nie występuje w `kierunki`.
+        """
         declared = set(node.directions.keys())
         for u, v in node.collisions:
             if u not in declared:
@@ -75,6 +126,15 @@ class SemanticValidator:
                 )
 
     def _validate_cycle_structure(self, node: IntersectionNode) -> None:
+        """Sprawdza długość cyklu i dodatnie czasy kroków.
+
+        Args:
+            node: Węzeł skrzyżowania.
+
+        Raises:
+            CycleTooShortError: Gdy cykl ma mniej niż 2 kroki.
+            InvalidTimeDurationError: Gdy czas któregoś kroku jest równy 0.
+        """
         if len(node.steps) < 2:
             raise CycleTooShortError(
                 f"Cykl musi zawierać co najmniej 2 kroki (znaleziono: {len(node.steps)})."
@@ -86,6 +146,15 @@ class SemanticValidator:
                 )
 
     def _validate_step_completeness(self, node: IntersectionNode) -> None:
+        """Sprawdza, że każdy krok ustawia stan wszystkich i tylko zadeklarowanych kierunków.
+
+        Args:
+            node: Węzeł skrzyżowania.
+
+        Raises:
+            UndeclaredDirectionError: Gdy krok używa niezadeklarowanego kierunku.
+            IncompleteStepDefinitionError: Gdy krok pomija zadeklarowany kierunek.
+        """
         declared = set(node.directions.keys())
         for idx, step in enumerate(node.steps, start=1):
             assigned = set(step.assignments.keys())
@@ -101,6 +170,15 @@ class SemanticValidator:
                 )
 
     def _validate_light_states(self, node: IntersectionNode) -> None:
+        """Sprawdza zgodność stanu światła z typem sygnalizatora.
+
+        Args:
+            node: Węzeł skrzyżowania. Zakłada, że kroki są kompletne.
+
+        Raises:
+            InvalidLightStateForTypeException: Gdy stan nie należy do
+                `ALLOWED_STATES_BY_TYPE` dla typu kierunku.
+        """
         for idx, step in enumerate(node.steps, start=1):
             for dir_id, state in step.assignments.items():
                 sig_type = node.directions[dir_id]
@@ -108,10 +186,22 @@ class SemanticValidator:
                 if allowed is None or state not in allowed:
                     raise InvalidLightStateForTypeException(
                         f"Krok {idx} (linia {step.line}): niedozwolony stan '{state}' dla sygnalizatora typu '{sig_type}' na kierunku '{dir_id}'. "
-                        f"Dozwolone stany: {sorted(list(allowed)) if allowed else 'brak'}."
+                        f"Dozwolone stany: {sorted(allowed) if allowed else 'brak'}."
                     )
 
     def _is_active_go_state(self, sig_type: str, state: str) -> bool:
+        """Sprawdza, czy stan oznacza sygnał "wolno jechać".
+
+        Args:
+            sig_type: Typ sygnalizatora, np. "pojazdy" albo "tramwaje".
+            state: Stan światła, np. "ZIELONE".
+
+        Returns:
+            True dla ZIELONE i CZERWONE_ZOLTE (pojazdy, rowery), ZIELONE i
+            ZIELONE_MIGAJACE (piesi), TRAM_JAZDA (tramwaje) oraz
+            PRZEJAZD_ZAMKNIETY i PRZEJAZD_OSTRZEZENIE (kolej). Dla nieznanego
+            typu zwraca False.
+        """
         if sig_type in ("pojazdy", "samochody", "rowery"):
             return state in ("ZIELONE", "CZERWONE_ZOLTE")
         elif sig_type == "piesi":
@@ -123,13 +213,25 @@ class SemanticValidator:
         return False
 
     def _validate_collision_safety(self, node: IntersectionNode) -> None:
+        """Sprawdza, że w żadnym kroku dwa kolidujące kierunki nie mają "wolno jechać".
+
+        Relacja `A <-> B` jest symetryczna.
+
+        Args:
+            node: Węzeł skrzyżowania. Zakłada, że kroki są kompletne i
+                mają dozwolone stany.
+
+        Raises:
+            CollisionConflictException: Przy pierwszej znalezionej parze
+                konfliktowej, z numerem kroku i linii.
+        """
         conflict_pairs: Set[Tuple[str, str]] = set()
         for u, v in node.collisions:
             conflict_pairs.add((u, v))
             conflict_pairs.add((v, u))
 
         for idx, step in enumerate(node.steps, start=1):
-            active_directions = [
+            active_directions: List[str] = [
                 d for d, s in step.assignments.items()
                 if self._is_active_go_state(node.directions[d], s)
             ]
@@ -145,12 +247,23 @@ class SemanticValidator:
                         )
 
     def _validate_transitions(self, node: IntersectionNode) -> None:
-        """
-        Weryfikuje bezpieczne przejścia fazowe w obrębie cyklu:
-        - Pojazdy/samochody/rowery: ZIELONE -> CZERWONE wymaga pośredniego ZOLTE (min 2000 ms)
-        - Pojazdy/samochody/rowery: CZERWONE -> ZIELONE wymaga pośredniego CZERWONE_ZOLTE
-        - Tramwaje: TRAM_JAZDA -> TRAM_STOJ wymaga pośredniego TRAM_UWAGA
-        - Kolej: PRZEJAZD_OTWARTY -> PRZEJAZD_ZAMKNIETY wymaga pośredniego PRZEJAZD_OSTRZEZENIE
+        """Sprawdza bezpieczne przejścia faz, także z ostatniego kroku do pierwszego.
+
+        Reguły:
+            - pojazdy, samochody, rowery: ZIELONE -> CZERWONE wymaga
+              pośredniego ZOLTE trwającego co najmniej 2000 ms,
+            - pojazdy, samochody, rowery: CZERWONE -> ZIELONE wymaga
+              pośredniego CZERWONE_ZOLTE,
+            - tramwaje: TRAM_JAZDA -> TRAM_STOJ wymaga pośredniego TRAM_UWAGA,
+            - kolej: PRZEJAZD_OTWARTY -> PRZEJAZD_ZAMKNIETY wymaga
+              pośredniego PRZEJAZD_OSTRZEZENIE.
+
+        Args:
+            node: Węzeł skrzyżowania. Zakłada, że kroki są kompletne.
+
+        Raises:
+            InvalidPhaseTransitionError: Gdy faza jest pominięta.
+            InvalidTimeDurationError: Gdy ZOLTE trwa krócej niż 2 s.
         """
         steps = node.steps
         n = len(steps)
@@ -163,21 +276,18 @@ class SemanticValidator:
                 next_st = next_step.assignments[dir_id]
 
                 if dir_type in ("pojazdy", "samochody", "rowery"):
-                    # Zakaz bezpośredniego ZIELONE -> CZERWONE
                     if curr_st == "ZIELONE" and next_st == "CZERWONE":
                         raise InvalidPhaseTransitionError(
                             f"Niedozwolone bezpośrednie przejście ZIELONE -> CZERWONE na kierunku '{dir_id}' "
                             f"pomiędzy krokiem {i+1} a krokiem {(i+1)%n + 1}. Wymagana faza ZOLTE."
                         )
 
-                    # Zakaz bezpośredniego CZERWONE -> ZIELONE bez CZERWONE_ZOLTE
                     if curr_st == "CZERWONE" and next_st == "ZIELONE":
                         raise InvalidPhaseTransitionError(
                             f"Niedozwolone bezpośrednie przejście CZERWONE -> ZIELONE na kierunku '{dir_id}' "
                             f"pomiędzy krokiem {i+1} a krokiem {(i+1)%n + 1}. Wymagana faza CZERWONE_ZOLTE."
                         )
 
-                    # Czas żółtego min. 2s (2000ms)
                     if curr_st == "ZOLTE" and curr_step.duration_ms < 2000:
                         raise InvalidTimeDurationError(
                             f"Krok {i+1} (linia {curr_step.line}): faza ZOLTE dla '{dir_id}' trwa {curr_step.duration_raw}, "

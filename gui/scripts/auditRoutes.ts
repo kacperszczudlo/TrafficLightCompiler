@@ -108,11 +108,11 @@ for (const v of L.vehicles) {
   }
   if (steps === 2 && v.ringR === L.ringLanes[0] && exitR < v.ringR - 10) {
     notes.push(
-      `${v.id}: 2. zjazd spirala zewn→środek (${v.ringR}→${exitR}) — OK jeśli przed zjazdem wraca na zewn; sprawdź fillet`,
+      `${v.id}: 2. zjazd spirala zewn→środek (${v.ringR}→${exitR}), OK jeśli przed zjazdem wraca na zewn; sprawdź fillet`,
     );
   }
   if (steps === 2 && exitR === L.ringLanes[1] && v.ringR === L.ringLanes[2]) {
-    notes.push(`${v.id}: 2. zjazd z wewn→środek — przed zjazdem brak wymuszenia pasa prawego (zewn.)`);
+    notes.push(`${v.id}: 2. zjazd z wewn→środek, przed zjazdem brak wymuszenia pasa prawego (zewn.)`);
   }
   if (maxJump > 0.55) {
     fails.push(
@@ -138,7 +138,7 @@ for (const v of L.vehicles) {
   if (hasLeft && hasRight) {
     const firstL = blinkWindows.find((b) => b.b === "left")!.t;
     const firstR = blinkWindows.find((b) => b.b === "right")!.t;
-    if (firstR < firstL) notes.push(`${v.id}: RIGHT wcześniej niż LEFT (${firstR}<${firstL}) — podejrzane`);
+    if (firstR < firstL) notes.push(`${v.id}: RIGHT wcześniej niż LEFT (${firstR}<${firstL}), podejrzane`);
   }
 }
 

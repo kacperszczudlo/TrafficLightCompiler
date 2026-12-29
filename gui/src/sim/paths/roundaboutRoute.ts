@@ -11,7 +11,7 @@ export interface PathSample {
 export interface SimPath {
   sample(t: number): PathSample;
   progressAtStop(pred: (p: PathSample) => boolean): number;
-  /** Długość trasy [px] — krótsza kończy się szybciej przy stałym speedPx. */
+  /** Długość trasy [px], krótsza kończy się szybciej przy stałym speedPx. */
   length: number;
 }
 
@@ -70,7 +70,7 @@ export function ccwSteps(from: Cardinal, to: Cardinal): number {
 /**
  * Pas docelowy przed zjazdem:
  * 1 krok = zewn., 2 = środek, 3+ = środek (NIE outer).
- * Dawniej 3+ → outer: nL (N→E, R155→205) wpadał w tor sR (S→E, R205) — AABB nL×sR.
+ * Dawniej 3+ → outer: nL (N→E, R155→205) wpadał w tor sR (S→E, R205), AABB nL×sR.
  */
 export function ringLaneForExit(steps: number, lanes: number[]): number {
   const outer = lanes[0] ?? 205;
@@ -248,7 +248,7 @@ export function createRoundaboutRoute(
     north: { x: d1.x, y: cy - approachRingR },
   }[exit];
 
-  // Wagi ≈ długości odcinków (nie równe %) — potem i tak remap po łuku
+  // Wagi ≈ długości odcinków (nie równe %), potem i tak remap po łuku
   const ringFrac = Math.min(0.55, 0.22 + steps * 0.1);
   const weights = [0.16, 0.14, ringFrac, 0.18, 0.12];
   const wSum = weights.reduce((s, w) => s + w, 0);

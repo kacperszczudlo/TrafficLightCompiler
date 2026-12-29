@@ -13,11 +13,30 @@ class PythonCodeGenerator:
 
     @staticmethod
     def generate(node: IntersectionNode) -> str:
+        """Generuje sterownik bezpośrednio z AST.
+
+        Args:
+            node: Zweryfikowany węzeł skrzyżowania.
+
+        Returns:
+            Kod źródłowy samodzielnego skryptu Pythona.
+        """
         dfa_dict = DfaGenerator.generate(node)
         return PythonCodeGenerator.generate_from_dfa(dfa_dict)
 
     @staticmethod
     def generate_from_dfa(dfa: Dict[str, Any]) -> str:
+        """Wstawia tabelę stanów automatu do szablonu sterownika.
+
+        Args:
+            dfa: Automat Moore'a z `DfaGenerator.generate` (klucze `name`,
+                `directions`, `states`). Brakujące klucze dają puste wartości.
+
+        Returns:
+            Kod źródłowy skryptu z tabelami `DIRECTIONS` i `STATES`, klasą
+            `TrafficLightController` oraz opcjami `--cycles`, `--speed`
+            i `--dry-run`.
+        """
         name = dfa.get("name", "SterownikSkrzyzowania")
         directions_json = json.dumps(dfa.get("directions", {}), indent=4, ensure_ascii=False)
         states_json = json.dumps(dfa.get("states", []), indent=4, ensure_ascii=False)
@@ -53,6 +72,15 @@ ANSI_RESET = "\\033[0m"
 ANSI_BOLD = "\\033[1m"
 
 def format_signal(sig_val: str) -> str:
+    """Koloruje nazwe stanu swiatla kodami ANSI.
+
+    Args:
+        sig_val: Nazwa stanu, np. "GREEN" albo "TRAM_STOP".
+
+    Returns:
+        Nazwa wielkimi literami otoczona kodem koloru: zielony, zolty,
+        czerwony albo cyjan dla pozostalych stanow.
+    """
     val = sig_val.upper()
     if "ZIELONE" in val or "JAZDA" in val or "OTWARTY" in val or "GREEN" in val or "GO" in val:
         return f"{{ANSI_GREEN}}{{val}}{{ANSI_RESET}}"
@@ -66,6 +94,14 @@ class TrafficLightController:
     """Sterownik sygnalizacji swietlnej czasu rzeczywistego (Automat Moore'a)."""
 
     def __init__(self, name: str, directions: dict, states: list, speed: float = 1.0):
+        """Tworzy sterownik ustawiony na pierwszym stanie.
+
+        Args:
+            name: Nazwa skrzyzowania.
+            directions: Mapa kierunek -> typ sygnalizatora.
+            states: Tabela stanow automatu (id, duration_ms, outputs, next_state).
+            speed: Mnoznik predkosci symulacji, np. 2.0 oznacza 2x szybciej.
+        """
         self.name = name
         self.directions = directions
         self.states = states
@@ -73,7 +109,14 @@ class TrafficLightController:
         self.current_state_idx = 0
         self.cycle_count = 0
 
-    def print_state_banner(self, state: dict, step_num: int, total_steps: int):
+    def print_state_banner(self, state: dict, step_num: int, total_steps: int) -> None:
+        """Wypisuje naglowek stanu i kolorowa liste sygnalizatorow.
+
+        Args:
+            state: Wpis z tabeli stanow.
+            step_num: Numer kroku, liczony od 1.
+            total_steps: Liczba krokow w cyklu.
+        """
         timestamp = datetime.now().strftime("%H:%M:%S.%f")[:-3]
         dur_s = state["duration_ms"] / 1000.0
         scaled_dur_s = dur_s / self.speed
@@ -88,7 +131,14 @@ class TrafficLightController:
             formatted = format_signal(val)
             print(f"  • {{direction:<20}} ({{dir_type:<18}}): {{formatted}}")
 
-    def run(self, max_cycles: int = None, dry_run: bool = False):
+    def run(self, max_cycles: int | None = None, dry_run: bool = False) -> None:
+        """Wykonuje automat w petli, az do przerwania lub limitu cykli.
+
+        Args:
+            max_cycles: Maksymalna liczba pelnych cykli. None oznacza
+                dzialanie bez konca (do Ctrl+C).
+            dry_run: Gdy True, wykonuje jeden cykl bez czekania.
+        """
         total_steps = len(self.states)
         if total_steps == 0:
             print("[!] Brak zdefiniowanych stanow w automacie!")
@@ -130,7 +180,8 @@ class TrafficLightController:
         except KeyboardInterrupt:
             print(f"\\n{{ANSI_YELLOW}}[!] Przerwano dzialanie sterownika przez uzytkownika (Ctrl+C).{{ANSI_RESET}}")
 
-def main():
+def main() -> None:
+    """Czyta opcje z linii polecen i uruchamia sterownik."""
     parser = argparse.ArgumentParser(description=f"Sterownik sygnalizacji swietlnej dla wezla: {{DIRECTIONS.keys()}}")
     parser.add_argument("-c", "--cycles", type=int, default=None, help="Maksymalna liczba pelnych cykli do wykonania")
     parser.add_argument("-s", "--speed", type=float, default=1.0, help="Mnoznik predkosci symulacji (np. 2.0 dla 2x szybciej)")

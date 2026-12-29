@@ -39,7 +39,7 @@ interface VehicleActor {
   node: Konva.Group;
   path: SimPath;
   progress: number;
-  /** Stała prędkość liniowa [px/s] — dłuższa trasa = dłuższy czas przejazdu. */
+  /** Stała prędkość liniowa [px/s], dłuższa trasa = dłuższy czas przejazdu. */
   speedPx: number;
   stopProgress: number;
   /** Stop przed torem z zachodu (wlot). */
@@ -79,7 +79,7 @@ interface PedActor {
   endY: number;
   done: boolean;
   crossing: boolean;
-  /** Czas poza jezdnią po przejściu — potem respawn. */
+  /** Czas poza jezdnią po przejściu, potem respawn. */
   waitOff: number;
 }
 
@@ -177,9 +177,9 @@ export class SimRuntime {
   private railHudCountdown = 0;
   private lastHud: SimHud | null = null;
   private collisionMsgs: string[] = [];
-  /** Ile klatek z rzędu para AABB — banner tylko przy trwałym styku, nie przy otarciu. */
+  /** Ile klatek z rzędu para AABB, banner tylko przy trwałym styku, nie przy otarciu. */
   private collisionStreak = new Map<string, number>();
-  /** Dystans dojazdu/zjazdu — poza krawędź layoutu (także na pełnym ekranie). */
+  /** Dystans dojazdu/zjazdu, poza krawędź layoutu (także na pełnym ekranie). */
   private static readonly ARM_RUN = 950;
   private static readonly TRAM_MX = 800;
   private static readonly TRAM_MY = 800;
@@ -463,7 +463,7 @@ export class SimRuntime {
               Math.abs(p.y - L.cy) < hw + 30 && p.x >= westGate - 28,
           );
         }
-        // Zjazd na zachód — linia stop WSCHÓD toru (eastGate + 10)
+        // Zjazd na zachód, linia stop WSCHÓD toru (eastGate + 10)
         for (let t = 0.45; t <= 1.001; t += 0.004) {
           const p = path.sample(Math.min(1, t));
           const fx = Math.cos(p.angle);
@@ -677,7 +677,7 @@ export class SimRuntime {
     const marks = this.stageApp.layers.markings;
     const sigs = this.stageApp.layers.signals;
 
-    // Linie stop przed rogatkami — wyrównane z liniami zatrzymania rowerzystów
+    // Linie stop przed rogatkami, wyrównane z liniami zatrzymania rowerzystów
     marks.find(".rail-stop").forEach((n) => n.destroy());
     const paintStop = (x: number) => {
       for (let y = L.cy - hw + 10; y < L.cy + hw - 10; y += 22) {
@@ -872,7 +872,7 @@ export class SimRuntime {
   }
 
   /**
-   * Ktoś jest MIĘDZY belkami (na torach) — awaryjne otwarcie + pociąg czeka.
+   * Ktoś jest MIĘDZY belkami (na torach), awaryjne otwarcie + pociąg czeka.
    * Auta stojące przed linią stop NIE liczą się (inaczej rogatki bez sensu podskakują).
    */
   private crossingTrapped(): boolean {
@@ -890,7 +890,7 @@ export class SimRuntime {
     )
       return true;
     for (const t of [this.tramEW, this.tramWE]) {
-      // Tram ma ~42 px półdługości — środek + zasięg pudła
+      // Tram ma ~42 px półdługości, środek + zasięg pudła
       if (t <= 0.02 || t >= 0.98) continue;
       const x = this.tramMapX(t);
       if (x > west - 54 && x < east + 54) return true;
@@ -1046,7 +1046,7 @@ export class SimRuntime {
     const weNorth = L.cy - 9.5;
     const nsEast = L.cx + 9.5;
     const nsWest = L.cx - 9.5;
-    // Margin poza layout — tram wyjeżdża za kadr (bleed), dopiero potem znika
+    // Margin poza layout, tram wyjeżdża za kadr (bleed), dopiero potem znika
     const mapX = (t: number) => this.tramMapX(t);
     const mapY = (t: number) => this.tramMapY(t);
     const onScreen = (t: number) => t > -0.02 && t < 1.02;
@@ -1091,7 +1091,7 @@ export class SimRuntime {
       (236.8 / (L.width + 2 * SimRuntime.TRAM_MX)) * dt * this.speed;
     const tramStepY =
       (184 / (L.height + 2 * SimRuntime.TRAM_MY)) * dt * this.speed;
-    // Poza kadrem także na szerokim ekranie — czeka przed wjazdem, nie na krawędzi
+    // Poza kadrem także na szerokim ekranie, czeka przed wjazdem, nie na krawędzi
     const HOLD_LO = 0.08;
     const HOLD_HI = 0.92;
     const carBlockingTram = (
@@ -1218,7 +1218,7 @@ export class SimRuntime {
       if (dir > 0) return Math.min(n, HOLD_LO);
       return Math.max(n, HOLD_HI);
     };
-    // Pas tramu przez tarczę + pierścień — sprawdza czy przed wjazdem z HOLD tory są wolne
+    // Pas tramu przez tarczę + pierścień, sprawdza czy przed wjazdem z HOLD tory są wolne
     const carOnWe = this.vehicles.some((v) => {
       if (v.progress <= v.stopProgress || v.progress >= 0.9) return false;
       const s = v.path.sample(Math.min(1, v.progress));
@@ -1233,7 +1233,7 @@ export class SimRuntime {
         Math.abs(s.x - L.cx) < 30 && Math.abs(s.y - L.cy) < L.ringOuter + 20
       );
     });
-    // Przy zagrożeniu PKP tram W↔E nie wjeżdża; jeśli już na przejeździe — ewakuacja poza belki
+    // Przy zagrożeniu PKP tram W↔E nie wjeżdża; jeśli już na przejeździe, ewakuacja poza belki
     const nextEW = this.advanceTramPastRail(
       this.tramEW,
       1,
@@ -1278,7 +1278,7 @@ export class SimRuntime {
     this.tramSN = nextSN;
 
     // Pociąg N→S: stój przed jezdnią TYLKO gdy ktoś jest na torach (ewakuacja).
-    // Nie wymagaj barriersDown — inaczej tram przed belką blokował pociąg na zawsze.
+    // Nie wymagaj barriersDown, inaczej tram przed belką blokował pociąg na zawsze.
     const trainYNow = this.trainY();
     const stopBeforeRoad = L.cy - L.arms[0].halfWidth - 100;
     const approachingRoad =
@@ -1349,7 +1349,7 @@ export class SimRuntime {
         p.crossing = true;
       }
       if (!canPed && !onRoad) {
-        // Czerwone zanim weszli — wróć na start
+        // Czerwone zanim weszli, wróć na start
         p.crossing = false;
         p.x = p.startX;
         p.y = p.startY;
@@ -1457,7 +1457,7 @@ export class SimRuntime {
           b.crossingArm = null;
           return;
         }
-        // Przejazd PKP na ramieniu W — rogatki obowiązują też rowerzystów (stop przed rogatką)
+        // Przejazd PKP na ramieniu W, rogatki obowiązują też rowerzystów (stop przed rogatką)
         const curOnRail = Math.abs(cur.x - RAIL_X) < RAIL_STOP + 18;
         const nxtOnRail = Math.abs(nxt.x - RAIL_X) < RAIL_STOP + 18;
         if (
@@ -1545,7 +1545,7 @@ export class SimRuntime {
     const tramBoxes = this.tramAabbs("traffic");
     const tramBlocking = tramBoxes.length > 0;
 
-    // Faza 1: zaproponuj progress (kolejność: dalej na trasie najpierw — liderzy)
+    // Faza 1: zaproponuj progress (kolejność: dalej na trasie najpierw, liderzy)
     const order = [...this.vehicles].sort((a, b) => b.progress - a.progress);
     const proposed = new Map<string, number>();
     let queuedCount = 0;
@@ -1678,7 +1678,7 @@ export class SimRuntime {
           aabbOverlap(carBox, trainHit.box) ||
           Math.hypot(nowPose.x - RAIL_X, nowPose.y - this.trainY()) < 48);
 
-      // Na przejeździe lub podczas ewakuacji — jedź dalej; rogatki nie blokują wyjazdu
+      // Na przejeździe lub podczas ewakuacji, jedź dalej; rogatki nie blokują wyjazdu
       const wouldHitBarrier =
         !betweenRail &&
         !evacuatingRail &&
@@ -1703,7 +1703,7 @@ export class SimRuntime {
           );
         });
       // Korytarz torowy: zatrzymaj auto PRZED wejściem na torowisko na pierścieniu, jeśli nadjeżdża tramwaj.
-      // Jeśli auto już jest na torowisku (inWeTrackNow / inNsTrackNow) — ewakuuj (tramwaj poczeka w carBlockingTram).
+      // Jeśli auto już jest na torowisku (inWeTrackNow / inNsTrackNow), ewakuuj (tramwaj poczeka w carBlockingTram).
       const ewX = this.tramMapX(this.tramEW);
       const weX = this.tramMapX(this.tramWE);
       const nsY = this.tramMapY(this.tramNS);
@@ -1813,7 +1813,7 @@ export class SimRuntime {
         const side = Math.abs(
           -(os.x - nowPose.x) * fy + (os.y - nowPose.y) * fx,
         );
-        // Sąsiedni pas tego samego wlotu (obok) — OK
+        // Sąsiedni pas tego samego wlotu (obok), OK
         if (o.entry === v.entry && side > 16 && Math.abs(ahead) < 14)
           return false;
         const overlapped = aabbOverlap(nowBox, oBox) && side < 20;
@@ -2012,7 +2012,7 @@ export class SimRuntime {
     if (runCollisions) this.checkCollisions();
   }
 
-  /** Wąski pas środka — clearance, nie „parking” na wyspie. */
+  /** Wąski pas środka, clearance, nie „parking” na wyspie. */
   private tramInJunction(axis: "we" | "ns", t: number): boolean {
     if (axis === "we") {
       return Math.abs(this.tramMapX(t) - this.layout.cx) < 120;
@@ -2122,7 +2122,7 @@ export class SimRuntime {
     const westStop = RAIL_X - RAIL_STOP;
     const eastStop = RAIL_X + RAIL_STOP;
     const fx = Math.cos(now.angle);
-    // Już między belkami lub ewakuacja poza strefę zagrożenia — nie blokuj!
+    // Już między belkami lub ewakuacja poza strefę zagrożenia, nie blokuj!
     if (now.x > westStop - 10 && now.x < eastStop + 10) return false;
     if (fx < -0.2 && now.x < eastStop + 10) return false;
     if (fx > 0.2 && now.x > westStop - 10) return false;
@@ -2319,7 +2319,7 @@ export class SimRuntime {
   /**
    * Kolizyjny lewoskręt na skrzyżowaniu dwufazowym:
    * Pojazd skręcający w lewo wjeżdża za linię stop i ustępuje pierwszeństwa
-   * pojazdom jadącym z naprzeciwka (prosto/w prawo) oraz tramwajom W–E.
+   * pojazdom jadącym z naprzeciwka (prosto/w prawo) oraz tramwajom W-E.
    */
   private leftTurnMustYield(v: VehicleActor): boolean {
     if (this.layout.kind !== "crossroads") return false;
@@ -2386,7 +2386,7 @@ export class SimRuntime {
     const westStop = RAIL_X - RAIL_STOP;
     const eastStop = RAIL_X + RAIL_STOP;
     const fx = Math.cos(now.angle);
-    // Jeśli pojazd już wjechał na przejazd — ewakuuj, nie zatrzymuj go na torach!
+    // Jeśli pojazd już wjechał na przejazd, ewakuuj, nie zatrzymuj go na torach!
     if (now.x > westStop - 12 && now.x < eastStop + 12) return false;
 
     // →W (zjazd na zachód): zatrzymaj przed wschodnią linią stop PKP
@@ -2430,7 +2430,7 @@ export class SimRuntime {
     const westStop = RAIL_X - RAIL_STOP;
     const eastStop = RAIL_X + RAIL_STOP;
     const fx = Math.cos(now.angle);
-    // Ewakuacja: jeśli pojazd już minął linię wjazdową — nie zaciskaj rogatek, pozwól zjechać!
+    // Ewakuacja: jeśli pojazd już minął linię wjazdową, nie zaciskaj rogatek, pozwól zjechać!
     if (fx < -0.2 && now.x < eastStop + 10) return next;
     if (fx > 0.2 && now.x > westStop - 10) return next;
 
@@ -2444,7 +2444,7 @@ export class SimRuntime {
     return next;
   }
 
-  /** Tram W↔E: stop przed belką; jeśli już między belkami przy pociągu — jedź dalej (ewakuacja). */
+  /** Tram W↔E: stop przed belką; jeśli już między belkami przy pociągu, jedź dalej (ewakuacja). */
   private advanceTramPastRail(t: number, dir: 1 | -1, next: number): number {
     if (!this.railThreat()) return next;
     const MX = SimRuntime.TRAM_MX;
@@ -2481,7 +2481,7 @@ export class SimRuntime {
     if (this.layout.kind === "crossroads") return null;
     if (this.trainT < 0.02 || this.trainT > 0.98) return null;
     const y = this.trainY();
-    // Pociąg w okolicy jezdni W–E — zawsze hitbox do kolizji
+    // Pociąg w okolicy jezdni W-E, zawsze hitbox do kolizji
     if (Math.abs(y - this.layout.cy) > this.layout.arms[0].halfWidth + 110)
       return null;
     return { id: "train", box: aabbFromCenter(RAIL_X, y, 24, 100, 0) };
@@ -2622,11 +2622,11 @@ export class SimRuntime {
       const fy = Math.sin(a.angle);
       const side = Math.abs(-(b.x - a.x) * fy + (b.y - a.y) * fx);
       const ahead = (b.x - a.x) * fx + (b.y - a.y) * fy;
-      // Sąsiedni pas tego samego wlotu — nie alarmuj
+      // Sąsiedni pas tego samego wlotu, nie alarmuj
       if (a.entry && a.entry === b.entry) {
         if (side > 16 && Math.abs(ahead) < 22) return;
       }
-      // Różne wloty, równoległe pasy pierścienia (np. nL R155 vs sR R205) — otarcie AABB OK
+      // Różne wloty, równoległe pasy pierścienia (np. nL R155 vs sR R205), otarcie AABB OK
       if (a.entry && b.entry && a.entry !== b.entry) {
         const ra = Math.hypot(a.x - this.layout.cx, a.y - this.layout.cy);
         const rb = Math.hypot(b.x - this.layout.cx, b.y - this.layout.cy);
@@ -2641,7 +2641,7 @@ export class SimRuntime {
     }
     for (const c of cars) {
       for (const t of tramsTraffic) {
-        // Otarcia pasa obok toru — nie pauzuj; tylko realny nalot na pudło
+        // Otarcia pasa obok toru, nie pauzuj; tylko realny nalot na pudło
         if (Math.hypot(c.x - t.x, c.y - t.y) > 36) continue;
         reportPair(c, t);
       }
@@ -2665,7 +2665,7 @@ export class SimRuntime {
       const bh = { id: bar.id, box: bar.box, x: bx, y: by, angle: 0 };
       for (const c of cars) {
         const onArm = Math.abs(c.y - this.layout.cy) < hw + 22;
-        // Na przejeździe / przy linii stop — stój, nie raportuj „kolizji z belką”
+        // Na przejeździe / przy linii stop, stój, nie raportuj „kolizji z belką”
         if (onArm && c.x > westStop - 40 && c.x < eastStop + 40) continue;
         if (
           onArm &&
@@ -2675,7 +2675,7 @@ export class SimRuntime {
         reportPair(c, bh);
       }
       for (const t of tramsFull) {
-        // Tram stojący PRZED belką — AABB może stykać krawędź; to nie kolizja na torach
+        // Tram stojący PRZED belką, AABB może stykać krawędź; to nie kolizja na torach
         if (t.x + 40 < westStop - 2 || t.x - 40 > eastStop + 2) continue;
         reportPair(t, bh);
       }
@@ -2735,7 +2735,7 @@ export class SimRuntime {
     for (const key of rawHits) {
       const n = (this.collisionStreak.get(key) || 0) + 1;
       nextStreak.set(key, n);
-      // 3 klatki ≈ 50ms — pauza od razu do oglądania hitboxów
+      // 3 klatki ≈ 50ms, pauza od razu do oglądania hitboxów
       if (n >= 3) this.collisionMsgs.push(key);
     }
     this.collisionStreak = nextStreak;
@@ -3015,7 +3015,7 @@ export class SimRuntime {
           });
         });
     }
-    // PKP — nie ma w DFA, stan z rogatek / pociągu (tylko na rondzie)
+    // PKP, nie ma w DFA, stan z rogatek / pociągu (tylko na rondzie)
     if (this.layout.kind !== "crossroads") {
       chips.push({
         name: "PKP_Przejazd",

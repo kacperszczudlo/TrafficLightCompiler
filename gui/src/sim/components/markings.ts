@@ -231,7 +231,7 @@ export function buildArmLaneDashes(
   for (let i = 1; i < outs.length; i++)
     sepOffsets.add((outs[i - 1] + outs[i]) / 2);
 
-  // Bleed poza layout — pasy ciągłe do krawędzi panelu (jak asfalt)
+  // Bleed poza layout, pasy ciągłe do krawędzi panelu (jak asfalt)
   const EDGE = 900;
   sepOffsets.forEach((o) => {
     let points: number[];
@@ -282,7 +282,7 @@ export function placeArmArrows(
     west: Math.PI,
     east: 0,
   };
-  // Tylko wloty — mniej bałaganu; wyloty i tak są „prosto”
+  // Tylko wloty, mniej bałaganu; wyloty i tak są „prosto”
   arm.lanes
     .filter((lane) => lane.kind === "in")
     .forEach((lane) => {
@@ -302,7 +302,7 @@ export function buildRingLaneLines(layout: RoundaboutLayout): Konva.Group {
   const g = new Konva.Group({ listening: false });
   const { cx, cy, arms, ringLanes } = layout;
   const armHalf = Math.max(...arms.map((a) => a.halfWidth));
-  // ringLanes = środki pasów; linie malujemy MIĘDZY nimi (nie po centerline — stąd „auta na liniach”)
+  // ringLanes = środki pasów; linie malujemy MIĘDZY nimi (nie po centerline, stąd „auta na liniach”)
   const seps: number[] = [];
   for (let i = 0; i < ringLanes.length - 1; i++) {
     seps.push((ringLanes[i] + ringLanes[i + 1]) / 2);
@@ -338,7 +338,7 @@ export function buildRingLaneLines(layout: RoundaboutLayout): Konva.Group {
 }
 
 /**
- * Czerwone spirale zjazdowe ze schematu JANTAR — prowadzenie z pasa pierścienia
+ * Czerwone spirale zjazdowe ze schematu JANTAR, prowadzenie z pasa pierścienia
  * na wylot (nie dekoracja: logika zjazdu).
  */
 export function buildSpiralExitGuides(layout: RoundaboutLayout): Konva.Group {

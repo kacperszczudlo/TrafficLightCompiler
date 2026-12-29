@@ -137,7 +137,7 @@ lightState        : 'CZERWONE' | 'CZERWONE_ZOLTE' | 'ZIELONE' | 'ZOLTE' | 'ZOLTE
                   | 'PRZEJAZD_OTWARTY' | 'PRZEJAZD_OSTRZEZENIE' | 'PRZEJAZD_ZAMKNIETY' ;              // przejazd kolejowy
 ```
 
-**Reguły leksera**, czyli budowa tokenów ze znaków ([grammar/TrafficLight.g4, linie 82–104](../grammar/TrafficLight.g4#L82-L104)):
+**Reguły leksera**, czyli budowa tokenów ze znaków ([grammar/TrafficLight.g4, linie 82-104](../grammar/TrafficLight.g4#L82-L104)):
 
 ```antlr
 TIME_LITERAL   : [0-9]+ ('ms' | 's' | 'm') ;     // czas, np. 25s, 500ms, 2m
@@ -214,12 +214,12 @@ ANTLR 4 używa algorytmu ALL(\*) (Parr, Harwell, Fisher, OOPSLA 2014). U nas wsz
 
 ### 6.2. Jak parser jest uruchamiany w kodzie
 
-Import wygenerowanych klas i klasa zbierająca błędy leksera i parsera ([compiler.py, linie 1–19](../compiler.py#L1-L19)):
+Import wygenerowanych klas i klasa zbierająca błędy leksera i parsera ([compiler.py, linie 7-68](../compiler.py#L7-L68)):
 
 ```python
 import sys
 import argparse
-from antlr4 import InputStream, FileStream, CommonTokenStream        # klasy z biblioteki ANTLR (runtime)
+from antlr4 import InputStream, CommonTokenStream                    # klasy z biblioteki ANTLR (runtime)
 from antlr4.error.ErrorListener import ErrorListener                 # bazowa klasa do odbierania błędów
 
 from src.generated.TrafficLightLexer import TrafficLightLexer        # lekser wygenerowany przez ANTLR
@@ -238,7 +238,7 @@ class CompilerErrorListener(ErrorListener):                          # zbiera b�
         self.errors.append(f"Błąd składniowy [linia {line}:{column}]: {msg}")  # zapisuje linię, kolumnę i opis
 ```
 
-Uruchomienie leksera i parsera w funkcji `compile_source_string` ([compiler.py, linie 31–60](../compiler.py#L31-L60)):
+Uruchomienie leksera i parsera w funkcji `compile_source_string` ([compiler.py, linie 92-121](../compiler.py#L92-L121)):
 
 ```python
     log("[1/5] Skanowanie leksykalne (Lexer)...")
@@ -262,7 +262,7 @@ Uruchomienie leksera i parsera w funkcji `compile_source_string` ([compiler.py, 
     if all_syntax_errors:                           # choć jeden błąd oznacza VALID: NO
         for err in all_syntax_errors:
             log(f"[!] {err}")
-        log(f"[-] VALID: NO — Błąd składniowy (SyntaxError: {len(all_syntax_errors)} błędów).")
+        log(f"[-] VALID: NO: błąd składniowy (SyntaxError: {len(all_syntax_errors)} błędów).")
         return {                                    # koniec bez AST, automatu i sterownika
             "valid": False,
             "error_type": "SyntaxError",
@@ -282,7 +282,7 @@ Gdy lekser albo parser zgłosi choć jeden błąd, funkcja od razu zwraca `valid
 - **`StepNode`**: czas kroku w milisekundach (`duration_ms`), czas w zapisie źródłowym (`duration_raw`), mapa przypisań świateł (`assignments`) i numer linii (`line`),
 - **`parse_duration_to_ms`**: zamienia zapis czasu na milisekundy, np. `25s` na `25000`.
 
-Cały plik [src/ast_nodes.py](../src/ast_nodes.py):
+Struktury z [src/ast_nodes.py](../src/ast_nodes.py) (w pliku mają dodatkowo docstringi opisujące pola):
 
 ```python
 from dataclasses import dataclass, field
@@ -357,7 +357,7 @@ tekst .traffic
 | składniowy | parser | czy tokeny stoją w kolejności zgodnej z gramatyką |
 | semantyczny | walidator ([src/semantic_validator.py](../src/semantic_validator.py)) | czy program ma sens i jest bezpieczny |
 
-**Co sprawdza semantyka** (w tej kolejności, [SemanticValidator.validate](../src/semantic_validator.py#L52-L59)), i jakie wyjątki zgłasza:
+**Co sprawdza semantyka** (w tej kolejności, [SemanticValidator.validate](../src/semantic_validator.py#L69-L94)), i jakie wyjątki zgłasza:
 
 | Sprawdzenie | Wyjątek przy błędzie |
 |---|---|
@@ -406,16 +406,16 @@ Pojedyncze zmiany w pliku [examples/rondo_autorskie.traffic](../examples/rondo_a
 | składniowy | `Wlot_Zachod ZIELONE;`, czyli brak `:` | NO: `missing ':' at 'ZIELONE'` |
 | semantyczny | `Piesi_Przejscia: TRAM_JAZDA;`, czyli stan tramwajowy dla pieszych | NO: `InvalidLightStateForTypeException` |
 | semantyczny | `Wlot_Zachod: ZIELONE;` i `Wlot_Poludnie: ZIELONE;` w jednym kroku, choć zadeklarowano `Wlot_Zachod <-> Wlot_Poludnie;` | NO: `CollisionConflictException` |
-| — | cały plik bez zmian | **YES** |
+| brak | cały plik bez zmian | **YES** |
 
 ### 9.2. Przykłady z kodu: 5 etapów kompilatora
 
-**① Orkiestrator: `compile_source_string`** ([compiler.py, linie 21–103](../compiler.py#L21-L103))
+**① Orkiestrator: `compile_source_string`** ([compiler.py, linie 71-164](../compiler.py#L71-L164))
 - **Przyjmuje:** `source_code: str`
-- **Zwraca:** `dict` z kluczami `valid`, `error_type`, `error_message`, `logs`, `dfa`, `target_code`
+- **Zwraca:** `CompileResult` (typowany słownik, `TypedDict`) z kluczami `valid`, `error_type`, `error_message`, `logs`, `dfa`, `target_code`
 - **Co robi:** spina 5 etapów: lekser, parser, AST, walidator, generator automatu i sterownika. Przy błędzie składniowym kończy od razu (rozdział 6.2). Przy błędzie semantycznym blokuje `target_code`, ale zwraca `dfa`, żeby GUI mogło zasymulować błąd.
 
-Etapy 3–5 ([compiler.py, linie 62–94](../compiler.py#L62-L94)):
+Etapy 3-5 ([compiler.py, linie 123-155](../compiler.py#L123-L155)):
 
 ```python
     log("[3/5] Budowa abstrakcyjnego drzewa składniowego (AST)...")
@@ -426,8 +426,8 @@ Etapy 3–5 ([compiler.py, linie 62–94](../compiler.py#L62-L94)):
     log("[4/5] Weryfikacja semantyczna i dowód bezkolizyjności...")
     validator = SemanticValidator()                                    # etap 4: analiza semantyczna
     is_valid = True
-    sem_error_type = None
-    sem_error_msg = None
+    sem_error_type: Optional[str] = None
+    sem_error_msg: Optional[str] = None
 
     try:
         validator.validate(ast)                                        # zgłasza wyjątek przy pierwszym błędzie
@@ -436,29 +436,29 @@ Etapy 3–5 ([compiler.py, linie 62–94](../compiler.py#L62-L94)):
         is_valid = False
         sem_error_type = e.__class__.__name__                          # nazwa wyjątku, np. CollisionConflictException
         sem_error_msg = str(e)                                         # opis błędu
-        err_msg = f"{sem_error_type}: {sem_error_msg}"
-        log(f"[!] BŁĄD SEMANTYCZNY: {err_msg}")
-        log(f"[-] VALID: NO — Wykryto naruszenie reguł bezpieczeństwa ({sem_error_type}).")
-        log("      [!] Kompilator zablokował wygenerowanie kodu produkcyjnego.")
-        log("      [*] Wygenerowano model DFA automatu, aby umożliwić symulację zderzenia/usterki w GUI.")
+        log(f"[!] BŁĄD SEMANTYCZNY: {sem_error_msg}")
 
     log("[5/5] Generowanie modelu automatu Moore'a (IR)...")
     dfa_dict = DfaGenerator.generate(ast)                              # etap 5: AST zamieniane na automat Moore'a
-    target_code = None
+    target_code: Optional[str] = None
 
-    if is_valid:                                                       # sterownik powstaje tylko przy VALID: YES
+    if not is_valid:                                                   # kod sterownika jest blokowany, automat zostaje dla GUI
+        log("      [*] Wygenerowano model DFA, aby można było zobaczyć usterkę w symulacji.")
+        log("      [!] Generowanie kodu sterownika zablokowane.")
+        log("[-] VALID: NO: program narusza reguły bezpieczeństwa.")
+    else:                                                              # sterownik powstaje tylko przy VALID: YES
         target_code = PythonCodeGenerator.generate_from_dfa(dfa_dict)  # automat zamieniany na kod sterownika
         log(f"      Wygenerowano automat DFA z {len(dfa_dict.get('states', []))} stanami.")
         log("      Wygenerowano autonomiczny sterownik Python.")
-        log("[+] VALID: YES — Program spełnia wszystkie kryteria bezpieczeństwa.")
+        log("[+] VALID: YES: program spełnia wszystkie kryteria bezpieczeństwa.")
 ```
 
-**② Budowa AST: `AstBuilderVisitor`** ([src/ast_builder.py, linie 6–78](../src/ast_builder.py#L6-L78))
+**② Budowa AST: `AstBuilderVisitor`** ([src/ast_builder.py, linie 10-157](../src/ast_builder.py#L10-L157))
 - **Przyjmuje:** węzły drzewa ANTLR, np. `ProgramContext`, `IntersectionContext`, `StepDefContext`
 - **Zwraca:** `IntersectionNode` z listą `StepNode`
 - **Co robi:** wyciąga dane programu z drzewa ANTLR i buduje niezależne AST.
 
-Skrzyżowanie ([src/ast_builder.py, linie 6–29](../src/ast_builder.py#L6-L29)):
+Skrzyżowanie ([src/ast_builder.py, linie 18-50](../src/ast_builder.py#L18-L50)):
 
 ```python
 class AstBuilderVisitor(TrafficLightVisitor):                  # dziedziczy po wygenerowanym Visitorze
@@ -487,7 +487,7 @@ class AstBuilderVisitor(TrafficLightVisitor):                  # dziedziczy po w
         return node
 ```
 
-Krok i mikroczynność ([src/ast_builder.py, linie 62–78](../src/ast_builder.py#L62-L78)):
+Krok i mikroczynność ([src/ast_builder.py, linie 125-157](../src/ast_builder.py#L125-L157)):
 
 ```python
     def visitStepDef(self, ctx: TrafficLightParser.StepDefContext):  # reguła stepDef
@@ -512,9 +512,9 @@ Krok i mikroczynność ([src/ast_builder.py, linie 62–78](../src/ast_builder.p
 **③ Weryfikacja semantyczna: `SemanticValidator`** ([src/semantic_validator.py](../src/semantic_validator.py))
 - **Przyjmuje:** `node: IntersectionNode`
 - **Zwraca:** `None` albo zgłasza wyjątek. Bazowy jest `SemanticError`, a 7 szczegółowych to `UndeclaredDirectionError`, `IncompleteStepDefinitionError`, `InvalidLightStateForTypeException`, `CollisionConflictException`, `InvalidPhaseTransitionError`, `InvalidTimeDurationError`, `CycleTooShortError`
-- **Co robi:** sprawdza po kolei wszystko z tabeli w rozdziale 8. Dozwolone stany są w [ALLOWED_STATES_BY_TYPE](../src/semantic_validator.py#L31-L50), a przejścia faz sprawdza [_validate_transitions](../src/semantic_validator.py#L147-L199).
+- **Co robi:** sprawdza po kolei wszystko z tabeli w rozdziale 8. Dozwolone stany są w [ALLOWED_STATES_BY_TYPE](../src/semantic_validator.py#L48-L67), a przejścia faz sprawdza [_validate_transitions](../src/semantic_validator.py#L249-L310).
 
-Kolejność sprawdzeń ([src/semantic_validator.py, linie 52–59](../src/semantic_validator.py#L52-L59)):
+Kolejność sprawdzeń ([src/semantic_validator.py, linie 69-94](../src/semantic_validator.py#L69-L94)):
 
 ```python
     def validate(self, node: IntersectionNode) -> None:
@@ -527,7 +527,7 @@ Kolejność sprawdzeń ([src/semantic_validator.py, linie 52–59](../src/semant
         self._validate_transitions(node)        # bezpieczne przejścia faz
 ```
 
-Sygnał „wolno jechać” i wykrywanie kolizji ([src/semantic_validator.py, linie 114–145](../src/semantic_validator.py#L114-L145)):
+Sygnał „wolno jechać” i wykrywanie kolizji ([src/semantic_validator.py, linie 192-247](../src/semantic_validator.py#L192-L247)):
 
 ```python
     def _is_active_go_state(self, sig_type: str, state: str) -> bool:  # czy stan oznacza „wolno jechać”
@@ -564,9 +564,9 @@ Sygnał „wolno jechać” i wykrywanie kolizji ([src/semantic_validator.py, li
                         )
 ```
 
-**④ Generator automatu Moore'a: `DfaGenerator.generate`** ([src/dfa_generator.py, linie 31–54](../src/dfa_generator.py#L31-L54))
+**④ Generator automatu Moore'a: `DfaGenerator.generate`** ([src/dfa_generator.py, linie 40-76](../src/dfa_generator.py#L40-L76))
 - **Przyjmuje:** `node: IntersectionNode`
-- **Zwraca:** słownik z kluczami `name`, `directions` i `states`. Każdy stan ma `id`, `duration_ms`, `outputs` (stany przetłumaczone przez [STATE_MAP](../src/dfa_generator.py#L5-L19), np. `ZIELONE` na `GREEN`) i `next_state`
+- **Zwraca:** słownik z kluczami `name`, `directions` i `states`. Każdy stan ma `id`, `duration_ms`, `outputs` (stany przetłumaczone przez [STATE_MAP](../src/dfa_generator.py#L8-L22), np. `ZIELONE` na `GREEN`) i `next_state`
 - **Co robi:** zamienia AST w deterministyczny automat skończony Moore'a: krok to stan, a następny stan to `(idx + 1) % n`.
 
 ```python
@@ -596,12 +596,12 @@ Sygnał „wolno jechać” i wykrywanie kolizji ([src/semantic_validator.py, li
         }
 ```
 
-**⑤ Generator kodu docelowego: `PythonCodeGenerator.generate_from_dfa`** ([src/code_generator.py, linie 20–155](../src/code_generator.py#L20-L155))
+**⑤ Generator kodu docelowego: `PythonCodeGenerator.generate_from_dfa`** ([src/code_generator.py, linie 28-203](../src/code_generator.py#L28-L203))
 - **Przyjmuje:** `dfa: Dict[str, Any]`
 - **Zwraca:** `str`, czyli samodzielny skrypt Pythona z tabelami `DIRECTIONS` i `STATES`, klasą `TrafficLightController` i opcjami `--cycles`, `--speed`, `--dry-run`
 - **Co robi:** wstawia tabelę stanów automatu do szablonu sterownika.
 
-Początek metody i szablonu ([src/code_generator.py, linie 19–48](../src/code_generator.py#L19-L48)):
+Początek metody i szablonu ([src/code_generator.py, linie 28-67](../src/code_generator.py#L28-L67)):
 
 ```python
     @staticmethod

@@ -1,6 +1,6 @@
 import type { RoundaboutLayout, SignalSpec } from "./types";
 
-/** Stałe geometrii — od nich liczone są światła. */
+/** Stałe geometrii, od nich liczone są światła. */
 const W = 1000;
 const H = 750;
 const CX = 500;
@@ -8,7 +8,7 @@ const CY = 375;
 const RING = 215;
 /** Przejazd kolejowy na zachód od tarczy. */
 export const RAIL_X = 72;
-/** Linia stop przed torem (px od osi toru) — obie strony, ciaśniej. */
+/** Linia stop przed torem (px od osi toru), obie strony, ciaśniej. */
 export const RAIL_STOP = 40;
 
 function buildSignals(): SignalSpec[] {
@@ -141,7 +141,7 @@ function buildSignals(): SignalSpec[] {
 }
 
 /**
- * Rondo Autorskie — własna geometria demo (tramwaj + przejazd kolejowy).
+ * Rondo Autorskie, własna geometria demo (tramwaj + przejazd kolejowy).
  * approach/exit muszą wychodzić poza canvas, żeby pojazdy znikały za kadrem.
  */
 export const AUTORSKIE: RoundaboutLayout = {

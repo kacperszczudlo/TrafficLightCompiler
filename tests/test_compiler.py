@@ -6,13 +6,15 @@ Można uruchomić standardowym poleceniem:
     python -m unittest discover tests
 lub
     pytest
+
+Katalog główny projektu jest dodawany do `sys.path`, żeby importy `compiler`
+i `src` działały niezależnie od katalogu uruchomienia.
 """
 
 import unittest
 import sys
 import os
 
-# Dodanie katalogu głównego do sys.path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from compiler import compile_source_string
@@ -230,27 +232,26 @@ class TestSemanticValidation(unittest.TestCase):
 
 class TestDfaAndCodeGeneration(unittest.TestCase):
     def test_dfa_structure(self):
+        """Automat ma 6 stanów, a każdy przechodzi w następny modulo 6 (cykliczność)."""
         res = compile_source_string(VALID_TRAFFIC_CODE)
         dfa = res["dfa"]
         self.assertEqual(dfa["name"], "SkrzyzowanieTestowe")
         self.assertEqual(len(dfa["states"]), 6)
-        # Weryfikacja cykliczności automatu Moore'a
         for idx, st in enumerate(dfa["states"]):
             self.assertEqual(st["id"], idx)
             self.assertEqual(st["next_state"], (idx + 1) % 6)
             self.assertIn("Pojazdy_NS", st["outputs"])
 
     def test_generated_python_code_is_valid_and_executable(self):
+        """Wygenerowany sterownik kompiluje się, a jego klasa działa w trybie dry-run."""
         res = compile_source_string(VALID_TRAFFIC_CODE)
         target_code = res["target_code"]
         self.assertIn("class TrafficLightController:", target_code)
-        self.assertIn("def main():", target_code)
+        self.assertIn("def main()", target_code)
 
-        # Sprawdzenie czy wygenerowany kod jest poprawny syntaktycznie
         compiled_bytecode = compile(target_code, "<generated_sterownik>", "exec")
         self.assertIsNotNone(compiled_bytecode)
 
-        # Uruchomienie wygenerowanego kodu w izolowanym namespace w trybie dry-run
         namespace = {}
         exec(compiled_bytecode, namespace)
         self.assertIn("TrafficLightController", namespace)
@@ -260,11 +261,10 @@ class TestDfaAndCodeGeneration(unittest.TestCase):
             states=namespace["STATES"],
             speed=10.0
         )
-        # Wywołanie dry-run
         controller.run(dry_run=True)
 
 class TestAllExampleFiles(unittest.TestCase):
-    """Regresja dla jedynego przykładu demo — Rondo Autorskie."""
+    """Regresja dla jedynego przykładu demo, Rondo Autorskie."""
 
     def test_all_examples_in_directory(self):
         examples_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "examples"))

@@ -20,7 +20,7 @@ import {
 
 const L = AUTORSKIE;
 const DT = 1 / 30;
-const SECONDS = 200; // >2 pełne cykle (~73s) — łapie kolizje po restarcie q0
+const SECONDS = 200; // >2 pełne cykle (~73s), łapie kolizje po restarcie q0
 const ARM_RUN = 420;
 
 const DFA: DfaModel = {
@@ -626,7 +626,7 @@ function main() {
     }
     process.exit(2);
   }
-  console.log("AUDIT COLLISIONS PASS — brak trwałych stłuczek w pełnym cyklu");
+  console.log("AUDIT COLLISIONS PASS, brak trwałych stłuczek w pełnym cyklu");
 }
 
 main();

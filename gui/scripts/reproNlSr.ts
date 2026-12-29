@@ -1,5 +1,5 @@
 /**
- * Reprodukcja nL × sR w fazie q3 (krok 4/7) — logika zbliżona do SimRuntime.
+ * Reprodukcja nL × sR w fazie q3 (krok 4/7), logika zbliżona do SimRuntime.
  * npx --yes tsx scripts/reproNlSr.ts
  */
 import { AUTORSKIE } from "../src/sim/layouts/autorskieRondo";

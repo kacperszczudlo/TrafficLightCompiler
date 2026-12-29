@@ -144,7 +144,7 @@ export class StageApp {
       }),
     );
 
-    // Prostokątny krzyż + koło (bez trapezów) — ciągły asfalt na styku.
+    // Prostokątny krzyż + koło (bez trapezów), ciągły asfalt na styku.
     const asphaltG = new Konva.Group({ listening: false });
     const hw0 = L.arms[0]?.halfWidth ?? 90;
     asphaltG.add(
@@ -221,7 +221,7 @@ export class StageApp {
           strokeWidth: 2,
         }),
       );
-      // Wyspy rozdzielające wlot/wylot — dłuższe, żeby rondo wyglądało na podzielone (jak schemat)
+      // Wyspy rozdzielające wlot/wylot, dłuższe, żeby rondo wyglądało na podzielone (jak schemat)
       L.arms.forEach((arm) => {
         const base = arm.medianHalf + 2;
         const tipIn = 22;
@@ -287,7 +287,7 @@ export class StageApp {
 
     const TB = 900;
     if (!isCrossroads) {
-      // Przejazd kolejowy (lewa strona) — tory N–S
+      // Przejazd kolejowy (lewa strona), tory N-S
       const railX = 72;
       [-6, 6].forEach((o) => {
         this.layers.tracks.add(
@@ -311,7 +311,7 @@ export class StageApp {
       }
     }
 
-    // Tracks tramwajowe (też z bleedem — widać do krawędzi panelu)
+    // Tracks tramwajowe (też z bleedem, widać do krawędzi panelu)
     L.tracks.forEach((t) => {
       if (t.kind === "we" && t.y != null && t.offsets) {
         t.offsets.forEach((o) => {
@@ -360,7 +360,7 @@ export class StageApp {
       }
     });
 
-    // Markings (czerwone spirale ze schematu — tylko w debug, nie na jezdni na stałe)
+    // Markings (czerwone spirale ze schematu, tylko w debug, nie na jezdni na stałe)
     if (!isCrossroads && L.ringLanes.length > 0) {
       this.layers.markings.add(buildRingLaneLines(L));
     }

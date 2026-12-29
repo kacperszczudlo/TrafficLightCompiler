@@ -1,5 +1,5 @@
 /* ==========================================================================
-   TrafficLightCompiler Studio — Modern IDE & 2D Simulation
+   TrafficLightCompiler Studio, Modern IDE & 2D Simulation
    Crafted for high cognitive ergonomics, crisp typography and precision UX.
    ========================================================================== */
 
@@ -1212,7 +1212,7 @@ body {
   line-height: 1.35;
 }
 
-/* Telemetry Signal Strip — pełna widoczność bez ucinania */
+/* Telemetry Signal Strip, pełna widoczność bez ucinania */
 .telemetry-bar {
   display: flex;
   align-items: flex-start;

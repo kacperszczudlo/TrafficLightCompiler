@@ -98,7 +98,7 @@ function countCollisions(cars: Car[]): string[] {
       const a = boxes[i];
       const b = boxes[j];
       if (!aabbOverlap(a.box, b.box)) continue;
-      // Równoległy pas tego samego wlotu — nie licz jako stłuczka
+      // Równoległy pas tego samego wlotu, nie licz jako stłuczka
       if (a.entry === b.entry) {
         const fx = Math.cos(a.s.angle);
         const fy = Math.sin(a.s.angle);
@@ -215,7 +215,7 @@ function main() {
     console.error("COLLISIONS SUSTAINED", sustained);
     process.exit(2);
   }
-  console.log("STRESS PASS — brak trwałego AABB car×car");
+  console.log("STRESS PASS, brak trwałego AABB car×car");
 }
 
 main();

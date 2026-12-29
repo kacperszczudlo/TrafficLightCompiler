@@ -35,7 +35,7 @@ class TestAllExamplesCompilation(unittest.TestCase):
             self.assertIsNotNone(result["dfa"], f"Brak modelu DFA dla {filename}")
             self.assertGreater(len(result["dfa"]["states"]), 0)
 
-        print("\n=== WYNIKI TESTÓW — RONDO AUTORSKIE ===")
+        print("\n=== WYNIKI TESTÓW, RONDO AUTORSKIE ===")
         for name, res in results.items():
             print(f"  {name}: OK ({len(res['dfa']['states'])} stanów)")
 

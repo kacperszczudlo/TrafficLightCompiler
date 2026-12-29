@@ -229,7 +229,7 @@ export function createSignalNode(spec: SignalSpec): SignalNode {
         shadowBlur: 3,
       }),
     );
-    // Timer nad głowicą — zawsze w kadrze (szczególnie pedS przy dolnej krawędzi)
+    // Timer nad głowicą, zawsze w kadrze (szczególnie pedS przy dolnej krawędzi)
     g.setCountdown = attachCountdown(g, headTop - 16);
     g.setSignalState = (state: string, blinkOn = true) => {
       const s = (state || "").toUpperCase();
