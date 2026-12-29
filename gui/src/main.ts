@@ -106,7 +106,6 @@ const queuedDisplay = document.getElementById("queuedDisplay");
 const stateProgressBar = document.getElementById("stateProgressBar")!;
 const signalsGrid = document.getElementById("signalsGrid")!;
 const collisionAlertBanner = document.getElementById("collisionAlertBanner")!;
-const collisionAlertBadge = document.getElementById("collisionAlertBadge");
 const collisionAlertText = document.getElementById("collisionAlertText")!;
 
 // Obsługa zakładek inspektora
@@ -500,9 +499,6 @@ async function doCompile() {
       updateEditorMetrics();
       setBadge("error", "VALID: NO");
       collisionAlertBanner.classList.remove("hidden");
-      if (collisionAlertBadge)
-        collisionAlertBadge.textContent =
-          "BŁĄD PROGRAMU";
       compileError = {
         type: result.error_type || "Błąd",
         message: result.error_message || "Program odrzucony przez walidator",
@@ -708,9 +704,6 @@ function paintHud() {
   if (hud.collisions.length) {
     collisionAlertBanner.classList.remove("hidden");
     const isValid = compilerStatusBadge.classList.contains("valid");
-    if (collisionAlertBadge) {
-      collisionAlertBadge.textContent = isValid ? "KOLIZJA" : "BŁĄD PROGRAMU";
-    }
     collisionAlertText.textContent = formatRuntimeCollisions(hud.collisions, {
       programValid: isValid,
       stepLabel: hud.stepLabel,
@@ -721,9 +714,6 @@ function paintHud() {
     // Program odrzucony: odliczanie na żywo do kroku z konfliktem
     const states = compileError.dfa?.states;
     collisionAlertBanner.classList.remove("hidden");
-    if (collisionAlertBadge)
-      collisionAlertBadge.textContent =
-        "BŁĄD PROGRAMU";
     collisionAlertText.textContent = formatCompilerError(
       compileError.type,
       compileError.message,
