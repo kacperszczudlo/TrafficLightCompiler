@@ -1208,9 +1208,8 @@ body {
   font-size: 0.74rem;
   color: #fecdd3;
   margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: pre-line;
+  line-height: 1.35;
 }
 
 /* Telemetry Signal Strip — pełna widoczność bez ucinania */

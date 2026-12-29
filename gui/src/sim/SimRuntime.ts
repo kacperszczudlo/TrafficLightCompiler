@@ -106,6 +106,9 @@ export interface SimHud {
   progress: number;
   chips: { name: string; label: string; cls: string; countdown?: number }[];
   collisions: string[];
+  stateIndex: number;
+  stateRemainingSec: number;
+  simTimeSec: number;
   metrics: {
     completed: number;
     throughputPerMin: string;
@@ -322,6 +325,9 @@ export class SimRuntime {
         progress: 0,
         chips: [],
         collisions: [],
+        stateIndex: 0,
+        stateRemainingSec: 0,
+        simTimeSec: 0,
         metrics: {
           completed: 0,
           throughputPerMin: "0.0",
@@ -3047,6 +3053,9 @@ export class SimRuntime {
           : 0,
       chips,
       collisions: this.collisionMsgs,
+      stateIndex: this.stateIndex,
+      stateRemainingSec: Math.max(0, this.stateRemaining),
+      simTimeSec: this.simTimeSec,
       metrics: {
         completed: this.completedVehicles,
         throughputPerMin: throughput,

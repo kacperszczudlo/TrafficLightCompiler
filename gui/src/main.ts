@@ -10,6 +10,10 @@ import {
   highlightPython,
   highlightTraffic,
 } from "./ui/highlight";
+import {
+  formatCompilerError,
+  formatRuntimeCollisions,
+} from "./ui/collisionText";
 import { renderMooreTable, updateActiveMooreRow } from "./ui/mooreView";
 
 const DEFAULT_EXAMPLE = "rondo_autorskie.traffic";
@@ -323,6 +327,8 @@ let examples: Record<string, string> = {};
 const sessionExamples: Record<string, string> = {};
 let generatedTargetCode = "";
 let currentDfa: DfaModel | null = null;
+let compileError: { type: string; message: string; dfa: DfaModel | null } | null =
+  null;
 
 async function loadExamples() {
   try {
@@ -452,6 +458,7 @@ async function doCompile() {
     );
     if (result.valid && result.dfa) {
       currentErrorLine = null;
+      compileError = null;
       updateEditorMetrics();
       setBadge("valid", "VALID: YES");
       collisionAlertBanner.classList.add("hidden");
@@ -495,8 +502,16 @@ async function doCompile() {
       collisionAlertBanner.classList.remove("hidden");
       if (collisionAlertBadge)
         collisionAlertBadge.textContent =
-          "KONFLIKT BEZPIECZEŃSTWA (PROGRAM .traffic)";
-      collisionAlertText.textContent = `${result.error_type || "Błąd"}: ${result.error_message || "Program odrzucony przez walidator"}`;
+          "BŁĄD PROGRAMU";
+      compileError = {
+        type: result.error_type || "Błąd",
+        message: result.error_message || "Program odrzucony przez walidator",
+        dfa: result.dfa ?? null,
+      };
+      collisionAlertText.textContent = formatCompilerError(
+        compileError.type,
+        compileError.message,
+      );
       if (result.dfa) {
         currentDfa = result.dfa;
         renderMooreTable(mooreTableContainer, result.dfa, 0);
@@ -694,19 +709,34 @@ function paintHud() {
     collisionAlertBanner.classList.remove("hidden");
     const isValid = compilerStatusBadge.classList.contains("valid");
     if (collisionAlertBadge) {
-      collisionAlertBadge.textContent = isValid
-        ? sim.isNightMode()
-          ? "INCYDENT RUCHOWY (TRYB NOCNY)"
-          : "INCYDENT RUCHOWY (SYMULACJA 2D)"
-        : "KONFLIKT BEZPIECZEŃSTWA (PROGRAM .traffic)";
+      collisionAlertBadge.textContent = isValid ? "KOLIZJA" : "BŁĄD PROGRAMU";
     }
-    collisionAlertText.textContent = isValid
-      ? `Program .traffic jest poprawny (VALID: YES), ale na planszy doszło do kolizji: ${hud.collisions.join(", ")}`
-      : `Kolizja na planszy: ${hud.collisions.join(", ")}`;
+    collisionAlertText.textContent = formatRuntimeCollisions(hud.collisions, {
+      programValid: isValid,
+      stepLabel: hud.stepLabel,
+      stateId: hud.stateId,
+      simSec: hud.simTimeSec,
+    });
+  } else if (compileError) {
+    // Program odrzucony: odliczanie na żywo do kroku z konfliktem
+    const states = compileError.dfa?.states;
+    collisionAlertBanner.classList.remove("hidden");
+    if (collisionAlertBadge)
+      collisionAlertBadge.textContent =
+        "BŁĄD PROGRAMU";
+    collisionAlertText.textContent = formatCompilerError(
+      compileError.type,
+      compileError.message,
+      states?.length && sim.isRunning()
+        ? {
+            durationsSec: states.map((s) => (s.duration_ms || 1000) / 1000),
+            current: hud.stateIndex,
+            remainingSec: hud.stateRemainingSec,
+          }
+        : undefined,
+    );
   } else if (compilerStatusBadge.classList.contains("valid")) {
-    const t = collisionAlertText.textContent || "";
-    if (t.startsWith("Kolizja na planszy") || t.includes("doszło do kolizji:"))
-      collisionAlertBanner.classList.add("hidden");
+    collisionAlertBanner.classList.add("hidden");
   }
 }
 
