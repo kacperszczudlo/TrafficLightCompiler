@@ -263,6 +263,32 @@ class TestDfaAndCodeGeneration(unittest.TestCase):
         )
         controller.run(dry_run=True)
 
+class TestInputTypeValidation(unittest.TestCase):
+    """Sprawdzanie typów danych wejściowych na granicach API kompilatora."""
+
+    def test_compile_rejects_non_string_with_type_error_result(self):
+        """Wejście inne niż str daje wynik z error_type "TypeError", bez wyjątku."""
+        for bad_input in (None, 123, b"skrzyzowanie", ["kod"]):
+            with self.subTest(bad_input=bad_input):
+                res = compile_source_string(bad_input)
+                self.assertFalse(res["valid"])
+                self.assertEqual(res["error_type"], "TypeError")
+                self.assertIn(type(bad_input).__name__, res["error_message"])
+                self.assertIsNone(res["dfa"])
+                self.assertIsNone(res["target_code"])
+                self.assertIn("VALID: NO", res["logs"][-1])
+
+    def test_parse_duration_rejects_non_string(self):
+        """parse_duration_to_ms zgłasza TypeError dla argumentu innego niż str."""
+        with self.assertRaises(TypeError):
+            parse_duration_to_ms(25)
+
+    def test_dfa_generator_rejects_non_node(self):
+        """DfaGenerator.generate zgłasza TypeError, gdy argument nie jest IntersectionNode."""
+        with self.assertRaises(TypeError):
+            DfaGenerator.generate({"name": "x"})
+
+
 class TestAllExampleFiles(unittest.TestCase):
     """Regresja dla jedynego przykładu demo, Rondo Autorskie."""
 

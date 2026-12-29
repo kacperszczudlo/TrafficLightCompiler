@@ -15,8 +15,11 @@ def parse_duration_to_ms(duration_str: str) -> int:
         Czas w milisekundach, np. "25s" daje 25000.
 
     Raises:
+        TypeError: Gdy `duration_str` nie jest tekstem.
         ValueError: Gdy część liczbowa nie jest liczbą całkowitą.
     """
+    if not isinstance(duration_str, str):
+        raise TypeError(f"Czas musi być tekstem (str), otrzymano: {type(duration_str).__name__}.")
     duration_str = duration_str.strip()
     if duration_str.endswith("ms"):
         return int(duration_str[:-2])

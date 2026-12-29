@@ -82,12 +82,26 @@ def compile_source_string(source_code: str) -> CompileResult:
     Returns:
         Słownik `CompileResult` ze statusem, typem i opisem błędu, logami,
         automatem Moore'a oraz kodem sterownika. Funkcja nie zgłasza
-        wyjątków dla błędnych programów, błąd opisuje `error_type`.
+        wyjątków dla błędnych programów, błąd opisuje `error_type`. Gdy
+        `source_code` nie jest tekstem, `error_type` to "TypeError".
     """
     logs: List[str] = []
 
     def log(msg: str) -> None:
         logs.append(msg)
+
+    if not isinstance(source_code, str):
+        message = f"Kod źródłowy musi być tekstem (str), otrzymano: {type(source_code).__name__}."
+        log(f"[!] {message}")
+        log("[-] VALID: NO: nieprawidłowy typ danych wejściowych (TypeError).")
+        return {
+            "valid": False,
+            "error_type": "TypeError",
+            "error_message": message,
+            "logs": logs,
+            "dfa": None,
+            "target_code": None
+        }
 
     log("[1/5] Skanowanie leksykalne (Lexer)...")
     input_stream = InputStream(source_code)

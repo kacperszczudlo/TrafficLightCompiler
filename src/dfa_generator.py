@@ -50,8 +50,11 @@ class DfaGenerator:
             (stany świateł po angielsku) i `next_state`.
 
         Raises:
+            TypeError: Gdy `node` nie jest `IntersectionNode`.
             ZeroDivisionError: Gdy skrzyżowanie nie ma żadnego kroku cyklu.
         """
+        if not isinstance(node, IntersectionNode):
+            raise TypeError(f"Oczekiwano IntersectionNode, otrzymano: {type(node).__name__}.")
         directions_output = {
             d: TYPE_MAP.get(t, t) for d, t in node.directions.items()
         }

@@ -120,13 +120,33 @@ class TrafficCompilerHandler(SimpleHTTPRequestHandler):
 
         Ciało żądania: `{"code": "<tekst programu>"}`. Odpowiedź 200 niesie
         wynik kompilacji (także gdy program jest błędny). Wyjątek serwera
-        daje odpowiedź 500 z `error_type` równym "ServerException".
+        daje odpowiedź 500 z `error_type` równym "ServerException". Gdy
+        ciało nie jest obiektem JSON albo `code` nie jest tekstem, odpowiedź
+        to 400 z `error_type` równym "TypeError".
         """
         try:
             content_length = int(self.headers.get("Content-Length", 0))
             post_data = self.rfile.read(content_length).decode("utf-8")
             payload = json.loads(post_data)
-            source_code = payload.get("code", "")
+            source_code = payload.get("code", "") if isinstance(payload, dict) else None
+
+            if not isinstance(source_code, str):
+                message = 'Ciało żądania musi być obiektem JSON z tekstowym polem "code".'
+                err_data = {
+                    "valid": False,
+                    "error_type": "TypeError",
+                    "error_message": message,
+                    "logs": [f"[!] {message}"],
+                    "dfa": None,
+                    "target_code": None
+                }
+                response_body = json.dumps(err_data, ensure_ascii=False).encode("utf-8")
+                self.send_response(400)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(response_body)))
+                self.end_headers()
+                self.wfile.write(response_body)
+                return
 
             result = compile_source_string(source_code)
 
