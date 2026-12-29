@@ -77,17 +77,17 @@ def compile_source_string(source_code: str) -> dict:
         is_valid = False
         sem_error_type = e.__class__.__name__
         sem_error_msg = str(e)
-        err_msg = f"{sem_error_type}: {sem_error_msg}"
-        log(f"[!] BŁĄD SEMANTYCZNY: {err_msg}")
-        log(f"[-] VALID: NO — Wykryto naruszenie reguł bezpieczeństwa ({sem_error_type}).")
-        log("      [!] Kompilator zablokował wygenerowanie kodu produkcyjnego.")
-        log("      [*] Wygenerowano model DFA automatu, aby umożliwić symulację zderzenia/usterki w GUI.")
+        log(f"[!] BŁĄD SEMANTYCZNY: {sem_error_msg}")
 
     log("[5/5] Generowanie modelu automatu Moore'a (IR)...")
     dfa_dict = DfaGenerator.generate(ast)
     target_code = None
 
-    if is_valid:
+    if not is_valid:
+        log("      [*] Wygenerowano model DFA, aby można było zobaczyć usterkę w symulacji.")
+        log("      [!] Generowanie kodu sterownika zablokowane.")
+        log("[-] VALID: NO — program narusza reguły bezpieczeństwa.")
+    else:
         target_code = PythonCodeGenerator.generate_from_dfa(dfa_dict)
         log(f"      Wygenerowano automat DFA z {len(dfa_dict.get('states', []))} stanami.")
         log("      Wygenerowano autonomiczny sterownik Python.")

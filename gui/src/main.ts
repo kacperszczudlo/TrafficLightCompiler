@@ -399,7 +399,6 @@ function setBadge(kind: "ready" | "valid" | "error", text: string) {
 function renderLogs(
   logs: string[] | undefined,
   valid: boolean,
-  errType?: string,
   errMsg?: string,
 ) {
   compilerLogsContainer.innerHTML = "";
@@ -434,11 +433,11 @@ function renderLogs(
     div.textContent =
       "[+] VALID: YES — Program spełnia wszystkie kryteria bezpieczeństwa.";
     compilerLogsContainer.appendChild(div);
-  } else {
+  } else if (!(logs || []).some((l) => l.includes("VALID: NO"))) {
     const div = document.createElement("div");
     div.className = "console-line error";
     div.style.fontWeight = "bold";
-    div.textContent = `[-] VALID: NO — ${errType || "Błąd"}: ${errMsg || "Program odrzucony przez walidator"}`;
+    div.textContent = `[-] VALID: NO — ${errMsg || "Program odrzucony przez walidator"}`;
     compilerLogsContainer.appendChild(div);
   }
 }
@@ -452,7 +451,6 @@ async function doCompile() {
     renderLogs(
       result.logs,
       result.valid,
-      result.error_type,
       result.error_message,
     );
     if (result.valid && result.dfa) {
